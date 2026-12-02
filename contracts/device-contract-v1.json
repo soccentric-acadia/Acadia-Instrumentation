@@ -1,0 +1,26 @@
+{
+  "$schema": "./device-contract.schema.json",
+  "contract": "acadia-instrumentation-device",
+  "contract_version": 1,
+  "suite_version": "1.0.0",
+  "proto_schema_version": 3,
+  "proto_descriptor": {
+    "path": "proto-schema-v3.pb",
+    "sha256": "8bd9d5e5ecb9b92770f0fc869181b67ab259a5a2428dc9cdb62fefc34fa3b469"
+  },
+  "alarm_catalog": {
+    "revision": 1,
+    "path": "../catalog/alarms.yaml",
+    "sha256": "1bc612855c1cf68ca503735ba9bd0c4ee9dcc686de5aefed9672f56684ea9b75"
+  },
+  "compatibility": {
+    "registration": "exact-proto-schema-version",
+    "descriptor": "sha256-must-match-before-registration",
+    "catalog": "same-or-newer-revision; existing alarm ids and names are immutable"
+  },
+  "consumers": [
+    "Acadia-Configuration",
+    "Acadia-HQ",
+    "on-device applications"
+  ]
+}
