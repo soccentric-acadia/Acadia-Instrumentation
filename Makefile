@@ -8,12 +8,12 @@
 PRESET       ?= host-debug
 BUILD_DIR    := build-$(PRESET)
 
-.DEFAULT_GOAL := build
+.DEFAULT_GOAL := help
 .PHONY: help build test check-format format tidy clean version
 
 help:
 	@echo 'Acadia Instrumentation — make targets (host-native, PRESET=$(PRESET)):'
-	@echo '  make build         default: host-native build -> $(BUILD_DIR)/'
+	@echo '  make build         host-native build -> $(BUILD_DIR)/'
 	@echo '  make test          run the test suite (ctest) natively'
 	@echo '  make check-format  clang-format gate natively'
 	@echo '  make format        apply .clang-format natively'
