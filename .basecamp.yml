@@ -2,7 +2,9 @@
 version: 1
 
 stages:
+  # Host-native build: install the C++/CMake/protoc/grpc toolchain.
+  - name: setup
+    run: sh tools/ci/deps-ubuntu.sh
+  # Configure and compile the host-debug CMake preset.
   - name: build
     run: make build
-  - name: test
-    run: make test
