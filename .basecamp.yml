@@ -1,10 +1,12 @@
 # Basecamp pipeline. Stages run in order; the first failure stops the run.
+# Runs on a stock Ubuntu with make and Docker installed and the user in the
+# docker group. No sudo is used anywhere.
 version: 1
 
 stages:
-  # Host-native build: install the C++/CMake/protoc/grpc toolchain.
   - name: setup
-    run: sh tools/ci/deps-ubuntu.sh
-  # Configure and compile the host-debug CMake preset.
+    run: make setup
   - name: build
     run: make build
+  - name: test
+    run: make test
