@@ -1,7 +1,7 @@
 /**
  * @file lib/common/src/process.cpp
  * @brief argv-only process execution (T-P31, INS-007/008).
- * @copyright (C) 2026 SoCcentric. Licensed under AGPL-3.0-only.
+ * @copyright (C) 2026 SOCCENTRIC. Licensed under AGPL-3.0-only.
  */
 #include "instr/common/process.h"
 

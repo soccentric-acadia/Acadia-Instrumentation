@@ -7,7 +7,7 @@
  * so a crafted value could inject commands. `run_argv` spawns the program
  * directly (posix_spawnp); arguments are never interpreted.
  *
- * @copyright (C) 2026 SoCcentric. Licensed under AGPL-3.0-only.
+ * @copyright (C) 2026 SOCCENTRIC. Licensed under AGPL-3.0-only.
  */
 #pragma once
 
