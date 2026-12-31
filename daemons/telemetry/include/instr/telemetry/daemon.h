@@ -214,6 +214,11 @@ class TelemetrySpoke
     {
         return channel_->config_revision();
     }
+    /// @brief Schema version carried by the last applied config delivery ("" = none yet).
+    std::string config_schema_version() const
+    {
+        return channel_->config_schema_version();
+    }
     /// @brief Queue a telemetry batch to istate.
     /// @param b Batch to queue.
     void send_batch(const MetricBatch& b);

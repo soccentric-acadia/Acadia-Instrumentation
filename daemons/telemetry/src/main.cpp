@@ -27,6 +27,7 @@
 #include "instr/common/daemon_skeleton.h"
 #include "instr/common/filesystem.h"
 #include "instr/common/log.h"
+#include "instr/platform/factory.h"
 #include "instr/common/periodic.h"
 #include "instr/common/version_gen.h"
 #include "instr/ctrl/ctrl.h"
@@ -52,10 +53,24 @@ int main(int argc, char** argv)
     instr::SystemTimeSource ts;
     instr::Logger log(sink, ts);
     instr::telemetry::TelemetryCore core(ts);
-    core.set_repro({INSTR_VERSION, "1", "", ""});
 
     std::string root = args.root.empty() ? "/" : args.root;
     instr::NativeFileSystem fs;
+    // Reproducibility metadata (§9): firmware version, config schema version,
+    // hardware revision and device serial. Identity comes from the factory
+    // identity; the schema version is filled from each config delivery below.
+    std::string hw_revision, device_serial;
+    {
+        bool known = true;
+        auto plat = instr::platform::make_platform(args.platform, root, &known);
+        auto fid = plat ? plat->read_factory_identity() : instr::Result<instr::platform::FactoryIdentity>::fail(instr::Errc::NotFound, "no platform");
+        if (fid.ok())
+        {
+            hw_revision = fid->hw_revision;
+            device_serial = fid->serial;
+        }
+    }
+    core.set_repro({INSTR_VERSION, "", hw_revision, device_serial});
     auto cfg_schema = instr::load_daemon_schema(fs, root, "telemetry");
     if (!cfg_schema.ok()) log.warning("telemetry", "no JSON Schema installed: " + cfg_schema.error.str() + " — deliveries will be applied unvalidated");
 
@@ -77,6 +92,10 @@ int main(int argc, char** argv)
     // §7.8: "at a configured interval sends it to HQ". Without a timer the
     // batch only leaves when an operator types `telemetry_ctrl flush`.
     instr::PeriodicWorker flusher("telemetry-flush", core.config().interval, [&] {
+        // Refresh the schema version from the latest delivery before shaping a
+        // batch so the metadata reflects what the device is actually running.
+        auto sv = spoke.config_schema_version();
+        core.set_repro({INSTR_VERSION, sv, hw_revision, device_serial});
         auto batch = core.shaper().flush(core.clock().mono_ns());
         if (batch) spoke.send_batch(*batch);
     });

@@ -233,6 +233,12 @@ template <typename StubOuter, typename SpokeFrame, typename HubFrame> class Spok
     {
         return config_revision_.load();
     }
+    /// @brief Schema version carried by the last applied config delivery ("" = none yet).
+    std::string config_schema_version() const
+    {
+        std::lock_guard<std::mutex> lk(schema_mu_);
+        return config_schema_version_;
+    }
 
   private:
     /// @brief Reconnect loop: session attempts with jittered backoff between them.
@@ -390,6 +396,10 @@ template <typename StubOuter, typename SpokeFrame, typename HubFrame> class Spok
                 if (reason.empty())
                 {
                     config_revision_ = hf.config().revision();
+                    {
+                        std::lock_guard<std::mutex> lk(schema_mu_);
+                        if (!hf.config().schema_version().empty()) config_schema_version_ = hf.config().schema_version();
+                    }
                     log_.info(opts_.daemon, "config applied, revision " + std::to_string(hf.config().revision()));
                 }
                 else
@@ -474,6 +484,8 @@ template <typename StubOuter, typename SpokeFrame, typename HubFrame> class Spok
     std::atomic<bool> registered_{false}; ///< True between accepted registration and session end.
     ConfigHandler config_handler_; ///< Config-delivery callback.
     std::atomic<uint64_t> config_revision_{0}; ///< Last successfully applied config revision.
+    mutable std::mutex schema_mu_; ///< Guards config_schema_version_.
+    std::string config_schema_version_; ///< /pst .schema-version from the last applied delivery.
     std::atomic<double> hb_interval_s_{5.0}; ///< Effective heartbeat cadence (runtime-settable).
     std::chrono::steady_clock::time_point next_heartbeat_{}; ///< Next heartbeat deadline (guarded by mu_).
     std::mutex ctx_mu_; ///< Guards active_ctx_.
