@@ -1739,6 +1739,12 @@ HqClient::HqClient(IstateCore& core, Logger& log, const std::string& hq_target) 
 void HqClient::start()
 {
     running_ = true;
+    // The session owns the northbound send hook: this is the only production
+    // path that can put a record on the wire, so without it drain_northbound()
+    // refuses every record and enrollment never leaves the device (R2, §3.4).
+    // The hook is set before the thread starts and cleared on stop so a
+    // destroyed HqClient can never be called by a late drain.
+    core_.set_hq_send([this](const std::string& type, const std::string& json) { return send_frame(type, json); });
     thread_ = std::thread([this] { run_loop(); });
 }
 
@@ -1746,7 +1752,52 @@ void HqClient::start()
 void HqClient::stop()
 {
     running_ = false;
+    core_.set_hq_send(nullptr);
     if (thread_.joinable()) thread_.join();
+}
+
+/// @brief Push one northbound record onto the live HQ session.
+///
+/// The stream is written under the session write lock so the heartbeat,
+/// control replies and spooled records never interleave a gRPC Write.
+/// @param type Spool class name (telemetry/fault/alarm/log_ref/event).
+/// @param json Record JSON payload.
+/// @return True when the record was written to the stream.
+bool HqClient::send_frame(const std::string& type, const std::string& json)
+{
+    if (!connected_.load()) return false;
+    std::lock_guard<std::mutex> lk(write_mu_);
+    if (!connected_.load() || !active_rw_) return false;
+    istate::DeviceFrame f;
+    // The payload shape follows the spool class: events and faults have typed
+    // frames, the rest ride as canary JSON so the wire format stays v1.
+    if (type == "event")
+    {
+        auto* ev = f.mutable_events();
+        auto* te = ev->add_events();
+        auto j = json_parse(json);
+        te->set_seq(j.ok() ? uint64_t((*j).get_number("seq", 0)) : 0);
+        te->set_kind(j.ok() ? (*j).get_string("kind") : std::string());
+        te->set_actor(j.ok() ? (*j).get_string("actor") : std::string());
+        te->set_detail_json(json);
+    }
+    else if (type == "fault")
+    {
+        auto* ff = f.mutable_faults();
+        auto* fe = ff->add_faults();
+        auto j = json_parse(json);
+        if (j.ok())
+        {
+            fe->set_fault_id(uint32_t((*j).get_number("fault_id", 0)));
+            fe->set_rule((*j).get_string("rule"));
+            fe->set_raw_line((*j).get_string("raw_line"));
+            fe->set_occurrences(uint32_t((*j).get_number("occurrences", 1)));
+        }
+    }
+    else { f.set_canary_json(json); }
+    if (!active_rw_->Write(f)) return false;
+    ++frames_sent_;
+    return true;
 }
 
 /// @brief Session loop with jittered backoff between attempts.
@@ -1783,13 +1834,19 @@ bool HqClient::try_session()
     auto stub = istate::HqPeer::NewStub(channel);
     grpc::ClientContext ctx;
     auto rw = stub->Session(&ctx);
+    // Publish the writer before connected_ flips: send_frame() acquires
+    // write_mu_ and checks active_rw_ under it.
+    {
+        std::lock_guard<std::mutex> lk(write_mu_);
+        active_rw_ = rw.get();
+    }
     connected_ = true;
     core_.hq_session().on_connected();
     log_.info("istate", "HQ session established");
 
     // Reader thread: HQ frames (config push / OTA command / backpressure).
     std::atomic<bool> open{true};
-    std::mutex write_mu;
+    auto& write_mu = write_mu_;
     // Reader thread: drains HQ replies so the writer never blocks on a full stream buffer.
     std::thread reader([this, &rw, &open, &write_mu] {
         istate::HqFrame hf;
@@ -1944,6 +2001,10 @@ bool HqClient::try_session()
     open = false;
     reader.join();
     connected_ = false;
+    {
+        std::lock_guard<std::mutex> lk(write_mu_);
+        active_rw_ = nullptr;
+    }
     core_.hq_session().on_disconnected();
     return true;
 }

@@ -95,6 +95,11 @@ class HqClient
     /// @brief One session attempt.
     /// @return True when the condition holds; false otherwise.
     bool try_session();
+    /// @brief Push one northbound record onto the live session stream.
+    /// @param type Spool class (telemetry/fault/alarm/log_ref/event).
+    /// @param json Record payload.
+    /// @return True when a live session accepted the frame.
+    bool send_frame(const std::string& type, const std::string& json);
 
     IstateCore& core_;               ///< istate core (not owned).
     Logger& log_;                     ///< Logger (not owned).
@@ -103,6 +108,9 @@ class HqClient
     std::atomic<bool> running_{false};      ///< Lifecycle flag.
     std::atomic<bool> connected_{false};    ///< Session state.
     JitteredBackoff backoff_{2.0, 60.0};   ///< Reconnect backoff.
+    std::mutex write_mu_;             ///< Serialises stream writes (heartbeat, replies, spooled records).
+    grpc::ClientReaderWriter<istate::DeviceFrame, istate::HqFrame>* active_rw_ = nullptr;   ///< Live stream reader/writer (guarded by write_mu_).
+    std::atomic<uint64_t> frames_sent_{0};   ///< Records written to the live session.
 };
 
 } // namespace istate
