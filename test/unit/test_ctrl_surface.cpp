@@ -32,9 +32,13 @@
  * @copyright (C) 2026 SOCCENTRIC. Licensed under AGPL-3.0-only.
  */
 
+#include <fstream>
+#include <sstream>
+
 #include <gtest/gtest.h>
 
 #include "instr/alarms/daemon.h"
+#include "instr/common/json.h"
 #include "instr/backup/daemon.h"
 #include "instr/faults/daemon.h"
 #include "instr/hardware/daemon.h"
@@ -236,5 +240,32 @@ TEST(CtrlSurface, EveryDaemonExposesItsCoreOperations)
         std::set<std::string> have;
         for (const auto* op : s.table.all()) have.insert(op->op);
         for (const auto& want : it->second) EXPECT_TRUE(have.count(want) > 0) << s.daemon << " is missing operation '" << want << "'";
+    }
+}
+
+/// @brief The generated operation catalog matches the compiled command tables
+/// exactly — the regex generator cannot silently skip an operation.
+TEST(CtrlSurface, OperationCatalogMatchesTheCompiledTables)
+{
+    const std::string path = std::string(REPO_ROOT) + "/contracts/operation-catalog.json";
+    std::ifstream in(path);
+    ASSERT_TRUE(in.good()) << "cannot open " << path;
+    std::stringstream ss;
+    ss << in.rdbuf();
+    auto parsed = instr::json_parse(ss.str());
+    ASSERT_TRUE(parsed.ok()) << parsed.error.message;
+    const auto* spokes = (*parsed).find("spokes");
+    ASSERT_NE(spokes, nullptr);
+    for (auto& s : all_surfaces())
+    {
+        const auto* arr = spokes->find(s.daemon);
+        ASSERT_NE(arr, nullptr) << "catalog has no entry for " << s.daemon;
+        std::set<std::string> catalog_ops;
+        for (const auto& o : arr->items())
+            if (const auto* n = o.find("name")) catalog_ops.insert(n->as_string());
+        std::set<std::string> table_ops;
+        for (const auto* op : s.table.all()) table_ops.insert(op->op);
+        for (const auto& t : table_ops) EXPECT_TRUE(catalog_ops.count(t) > 0) << s.daemon << "." << t << " is in the table but missing from operation-catalog.json";
+        for (const auto& c : catalog_ops) EXPECT_TRUE(table_ops.count(c) > 0) << s.daemon << "." << c << " is in the catalog but not in the table";
     }
 }

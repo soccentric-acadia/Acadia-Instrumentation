@@ -140,6 +140,7 @@ target_link_libraries(unit_ctrl_surface PRIVATE
   instr_istate_lib instr_monitord_lib instr_networkd_lib instr_hardware_lib
   instr_faults_lib instr_alarms_lib instr_logmanager_lib instr_telemetry_lib
   instr_ota_lib instr_backup_lib instr_ctrl)
+target_compile_definitions(unit_ctrl_surface PRIVATE REPO_ROOT="${CMAKE_SOURCE_DIR}")
 instr_gtest_discover(unit_ctrl_surface)
 
 # ---- coverage gate inputs (Jenkins parses ctest; coverage via gcovr) ----
