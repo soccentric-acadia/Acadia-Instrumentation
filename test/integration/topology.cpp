@@ -573,3 +573,55 @@ TEST(Topology, ResetRequiresConfirmation)
     ASSERT_TRUE(stub->Reset(&ctx2, req2, &ack2).ok());
     EXPECT_TRUE(ack2.ok()) << ack2.message();
 }
+
+namespace
+{
+/// @brief Minimal fake HQ implementing HqPeer::Session: records DeviceFrames.
+class FakeHq final : public istate::HqPeer::Service
+{
+  public:
+    std::mutex mu;
+    std::vector<std::string> frames; // serialized DeviceFrame kind per record
+    grpc::Status Session(grpc::ServerContext*, grpc::ServerReaderWriter<istate::HqFrame, istate::DeviceFrame>* stream) override
+    {
+        istate::DeviceFrame f;
+        while (stream->Read(&f))
+        {
+            std::lock_guard<std::mutex> lk(mu);
+            frames.push_back(f.has_heartbeat() ? "heartbeat" : f.has_events() ? "events" : f.has_faults() ? "faults" : f.has_heartbeat_ack() ? "ack" : f.has_control_reply() ? "control_reply" : "canary");
+        }
+        return grpc::Status::OK;
+    }
+};
+} // namespace
+
+/// @brief The real HqClient drains northbound records onto a live HqPeer stream.
+TEST(Topology, HqClientDrainsNorthboundOverTheRealSession)
+{
+    Topology t;
+    FakeHq hq;
+    grpc::ServerBuilder b;
+    std::string path = t.run_dir + "/hq.sock";
+    b.AddListeningPort(transport::uds_target(path), grpc::InsecureServerCredentials());
+    b.RegisterService(&hq);
+    auto hq_server = b.BuildAndStart();
+    ASSERT_NE(hq_server, nullptr);
+
+    istate::HqClient client(*t.core, t.log, transport::uds_target(path));
+    client.start();
+    ASSERT_TRUE(wait_for([&] { return client.connected(); }, 8000)) << "HqClient never connected to the fake HQ";
+    // Spool a fault and a telemetry record; the session's writer drains them.
+    t.core->spool_and_fanout(SpoolPriority::Fault, "fault", "{\"fault_id\":1,\"rule\":\"r\"}", 1);
+    t.core->spool_and_fanout(SpoolPriority::Telemetry, "telemetry", "{\"metric\":\"cpu.util\"}", 2);
+    ASSERT_TRUE(wait_for(
+        [&] {
+            std::lock_guard<std::mutex> lk(hq.mu);
+            for (const auto& k : hq.frames)
+                if (k == "faults") return true;
+            return false;
+        },
+        8000))
+        << "no fault frame reached HQ";
+    client.stop();
+    hq_server->Shutdown();
+}

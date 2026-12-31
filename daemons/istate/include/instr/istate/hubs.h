@@ -121,6 +121,8 @@ class HqClient
     std::atomic<bool> connected_{false};    ///< Session state.
     JitteredBackoff backoff_{2.0, 60.0};   ///< Reconnect backoff.
     std::mutex write_mu_;             ///< Serialises stream writes (heartbeat, replies, spooled records).
+    std::mutex ctx_mu_;               ///< Guards active_ctx_.
+    grpc::ClientContext* active_ctx_ = nullptr;   ///< In-flight Session context (cancel on stop).
     grpc::ClientReaderWriter<istate::DeviceFrame, istate::HqFrame>* active_rw_ = nullptr;   ///< Live stream reader/writer (guarded by write_mu_).
     std::atomic<uint64_t> frames_sent_{0};   ///< Records written to the live session.
 };

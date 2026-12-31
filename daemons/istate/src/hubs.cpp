@@ -1820,6 +1820,13 @@ void HqClient::start()
 void HqClient::stop()
 {
     running_ = false;
+    // Cancel the in-flight Session: the reader is parked in rw->Read(), which
+    // returns only when HQ speaks or the RPC is cancelled. Without this the
+    // join below hangs on a quiet session.
+    {
+        std::lock_guard<std::mutex> lk(ctx_mu_);
+        if (active_ctx_) active_ctx_->TryCancel();
+    }
     core_.set_hq_send(nullptr);
     if (thread_.joinable()) thread_.join();
 }
@@ -1901,6 +1908,20 @@ bool HqClient::try_session()
     auto channel = grpc::CreateCustomChannel(target_, grpc::InsecureChannelCredentials(), grpc::ChannelArguments());
     auto stub = istate::HqPeer::NewStub(channel);
     grpc::ClientContext ctx;
+    {
+        std::lock_guard<std::mutex> lk(ctx_mu_);
+        if (!running_.load()) return false;
+        active_ctx_ = &ctx;
+    }
+    struct CtxGuard
+    {
+        HqClient* self;
+        ~CtxGuard()
+        {
+            std::lock_guard<std::mutex> lk(self->ctx_mu_);
+            self->active_ctx_ = nullptr;
+        }
+    } ctx_guard{this};
     auto rw = stub->Session(&ctx);
     // Publish the writer before connected_ flips: send_frame() acquires
     // write_mu_ and checks active_rw_ under it.
