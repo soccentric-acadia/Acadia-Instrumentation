@@ -6,7 +6,9 @@
 // job fails the build rather than being skipped — a green pipeline must mean
 // the checks ran, not that they were unavailable.
 pipeline {
-  agent { docker { image 'arches/instrumentation-build:latest' } }
+  // Built from docker/Dockerfile (package set in tools/ci/deps-ubuntu.sh); the
+  // same image the Makefile's DOCKER_IMAGE builds locally.
+  agent { docker { image 'acadia-instrumentation-build:latest' } }
   options {
     timestamps()
     timeout(time: 60, unit: 'MINUTES')
