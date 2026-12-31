@@ -273,3 +273,25 @@ TEST(BackupEncryption, WithoutAnHqKeyUploadIsRefusedNotSentInTheClear)
     EXPECT_FALSE(sealed.ok());
     EXPECT_NE(sealed.error.message.find("refusing"), std::string::npos);
 }
+
+/// @brief A locally created archive is re-sealed to HQ's key (escrow path).
+TEST(BackupEncryption, ArchiveIsResealedToHqEscrowKey)
+{
+    auto rng = [](uint8_t* out, size_t n) { (void)crypto::random_bytes(out, n); };
+    crypto::X25519Key hq = crypto::x25519_generate(rng);
+    SimulatedFileSystem fs;
+    BackupOptions opts;
+    opts.device_serial = "SIM-1";
+    opts.identity_secret = "device-identity-secret";
+    opts.hq_public_key = std::string(reinterpret_cast<const char*>(hq.pub.data()), 32);
+    BackupEngine eng(fs, opts);
+    fs.write("/pst/system/netd/config.yaml", "ssid: site\n");
+    auto info = eng.create({"/pst/system"}, {}, "/pst/backup", 1'700'000'000);
+    ASSERT_TRUE(info.ok()) << info.error.str();
+    auto sealed = eng.seal_archive_for_hq("/pst/backup/" + info->name);
+    ASSERT_TRUE(sealed.ok()) << sealed.error.str();
+    // HQ can open the resealed archive and recover the tar with the file in it.
+    auto opened = BackupEngine::open_from_hq(*sealed, std::string(reinterpret_cast<const char*>(hq.priv.data()), 32));
+    ASSERT_TRUE(opened.ok()) << opened.error.str();
+    EXPECT_NE(opened->find("netd/config.yaml"), std::string::npos);
+}

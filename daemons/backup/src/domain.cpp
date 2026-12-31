@@ -438,6 +438,18 @@ Result<std::string> BackupEngine::seal_for_hq(const std::string& plaintext) cons
     return Result<std::string>::good(std::move(out));
 }
 
+/// @brief Re-seal a local archive for HQ escrow (§7.10).
+/// @param archive_path Path of the local archive (.abk).
+/// @return The HQ-sealed token, or an error.
+Result<std::string> BackupEngine::seal_archive_for_hq(const std::string& archive_path) const
+{
+    auto blob = fs_.read(archive_path);
+    if (!blob.ok()) return Result<std::string>::fail(blob.error);
+    auto opened = decrypt_archive(*blob);
+    if (!opened.ok()) return Result<std::string>::fail(opened.error);
+    return seal_for_hq(opened->data);
+}
+
 /// @brief Open an HQ-sealed token with HQ's private key.
 /// @param sealed Token produced by seal_for_hq().
 /// @param hq_private_key HQ's X25519 private key.

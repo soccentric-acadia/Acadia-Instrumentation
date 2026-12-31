@@ -186,6 +186,13 @@ class BackupEngine
     {
         return opts_.hq_public_key.size() == 32;
     }
+    /// @brief Re-seal a local archive for HQ escrow (§7.10).
+    ///
+    /// Opens the locally sealed archive and seals its tar bytes to HQ's X25519
+    /// public key, so the upload is decryptable only by HQ's private key.
+    /// @param archive_path Path of the local archive (.abk).
+    /// @return The HQ-sealed token (AHQ1||ephemeral||aead), or an error.
+    Result<std::string> seal_archive_for_hq(const std::string& archive_path) const;
 
   private:
     /// @brief Archive-encryption key: HKDF over the device-class secret.

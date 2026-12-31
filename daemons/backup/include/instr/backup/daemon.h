@@ -91,6 +91,26 @@ class BackupCore
         if (on_config_) on_config_(cfg_);
         return Error::none();
     }
+    /// @brief Seal a created archive for HQ and emit it northbound (§7.10).
+    ///
+    /// Only when the configured destination includes HQ and an HQ public key
+    /// is available; otherwise the archive stays local and nothing is sent
+    /// (an upload must never go out unencrypted). The sealed token rides in
+    /// the backup event's meta JSON, which istate spools northbound.
+    /// @param archive_name Archive file name in the archive dir.
+    /// @return ok(), or the seal error.
+    Error upload_to_hq(const std::string& archive_name)
+    {
+        if (cfg_.destination != "hq" && cfg_.destination != "both") return Error::none();
+        if (!engine_.hq_upload_available()) return Error::make(Errc::Unavailable, "no HQ public key configured: archive not uploaded", "backup");
+        const std::string path = archive_dir_ + "/" + archive_name;
+        auto sealed = engine_.seal_archive_for_hq(path);
+        if (!sealed.ok()) return sealed.error;
+        const std::string b64 = crypto::base64_encode(*sealed);
+        const std::string meta = "{\"archive\":\"" + archive_name + "\",\"sealed_b64\":\"" + b64 + "\",\"sha256\":\"" + crypto::sha256(*sealed).hex() + "\"}";
+        emit_event("hq_upload", meta, true, "");
+        return Error::none();
+    }
     /// @brief Install a callback fired when a new config is accepted.
     /// @param f Config-accepted listener.
     void set_config_listener(std::function<void(const Config&)> f)
@@ -139,8 +159,8 @@ class BackupCore
         return ts_;
     }
     /// @brief Install the event sink (backup/restore results).
-    /// @param f Event sink (backup/restore results).
-    void set_event_sink(std::function<void(const std::string& action, const std::string& meta, bool ok, const std::string& err)> f)
+    /// @param f Event sink: (action, meta_json, ok, err).
+    void set_event_sink(std::function<void(const std::string& action, const std::string& meta_json, bool ok, const std::string& err)> f)
     {
         sink_ = std::move(f);
     }
@@ -149,9 +169,9 @@ class BackupCore
     /// @param meta Archive or detail.
     /// @param ok Outcome.
     /// @param err Error text when failed.
-    void emit_event(const std::string& action, const std::string& meta, bool ok, const std::string& err)
+    void emit_event(const std::string& action, const std::string& meta_json, bool ok, const std::string& err)
     {
-        if (sink_) sink_(action, meta, ok, err);
+        if (sink_) sink_(action, meta_json, ok, err);
     }
     /// @brief Schedule (runtime state; persisted config lives in /pst via istate).
     bool schedule_enabled() const
@@ -192,7 +212,7 @@ class BackupCore
     std::string archive_dir_ = "/pst/backup";         ///< Archive directory.
     std::vector<std::string> restore_roots_ = {"/pst/system"};   ///< Restorable roots.
     BackupEngine::CommitFn commit_fn_;      ///< istate-directed commit.
-    std::function<void(const std::string&, const std::string&, bool, const std::string&)> sink_;   ///< Event sink.
+    std::function<void(const std::string&, const std::string&, bool, const std::string&)> sink_;   ///< Event sink (action, meta_json, ok, err).
     Config cfg_;                            ///< Current configuration.
     std::function<void(const Config&)> on_config_;   ///< Config-accepted listener.
 };

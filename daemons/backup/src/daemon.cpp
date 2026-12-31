@@ -74,6 +74,9 @@ CommandTable build_backup_table(BackupCore* core)
                    return CommandResult::from_error(r.error);
                }
                core->emit_event("create", r->name, true, "");
+               // §7.10: upload to HQ when configured (sealed to HQ's key).
+               Error ue = core->upload_to_hq(r->name);
+               if (!ue.ok()) core->emit_event("hq_upload_failed", r->name, false, ue.str());
                return CommandResult::good(info_json(*r));
            }});
     t.add({"list", "list local archives", {}, [core](const std::string&) {
@@ -169,7 +172,7 @@ BackupSpoke::BackupSpoke(BackupCore* core, Logger* log, const CommandTable* tabl
             channel_->send_ack(ack);
         }
     });
-    core_->set_event_sink([this](const std::string& action, const std::string& archive, bool ok, const std::string& err) { send_event(action, archive, "{}", ok, err); });
+    core_->set_event_sink([this](const std::string& action, const std::string& meta_json, bool ok, const std::string& err) { send_event(action, "", meta_json, ok, err); });
     // Until a schema is installed, deliveries still apply — just unvalidated.
     // A packaging slip must not leave a daemon running unconfigured (R10).
     set_schema(JValue::object());

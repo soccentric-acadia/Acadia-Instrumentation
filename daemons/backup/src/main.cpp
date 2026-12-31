@@ -121,6 +121,8 @@ int main(int argc, char** argv)
         }
         log.info("backup", "scheduled archive " + info->name);
         core.emit_event("scheduled", "{\"archive\":\"" + info->name + "\"}", true, "");
+        instr::Error ue = core.upload_to_hq(info->name);
+        if (!ue.ok()) core.emit_event("hq_upload_failed", info->name, false, ue.str());
     });
     core.set_config_listener([&](const instr::backup::BackupCore::Config& c) { scheduler.set_interval_s(c.enabled && c.schedule_enabled ? c.schedule_interval_s : 0.0); });
     scheduler.start();
