@@ -137,6 +137,13 @@ class Sampler
     mutable std::mutex intervals_mu_;           ///< Guards default_interval_ and intervals_.
     double default_interval_ = 5.0;   ///< Default per-class interval.
     std::map<std::string, double> intervals_;   ///< Per-class interval overrides.
+    /// @brief True when @p cls is due at @p now (per-class interval elapsed) and
+    /// records the tick. Caller holds no lock (only the sampler thread calls it).
+    /// @param cls Resource class.
+    /// @param now_mono_ns Current monotonic time.
+    /// @return True when the class should be sampled this pass.
+    bool class_due(const std::string& cls, uint64_t now_mono_ns);
+    std::map<std::string, uint64_t> last_class_tick_ns_;   ///< Last tick per class.
     Stats stats_;                     ///< Lifetime counters.
 };
 

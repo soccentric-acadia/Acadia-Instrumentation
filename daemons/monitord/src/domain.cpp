@@ -54,170 +54,200 @@ static void push(std::vector<MonitorSample>* v, const MonitorSample& s)
 
 /// @brief One sampling pass: rate deltas, gauges and wear indicators.
 /// @return Samples produced this tick.
+bool Sampler::class_due(const std::string& cls, uint64_t now_mono_ns)
+{
+    const double interval_s = interval_for(cls);
+    auto it = last_class_tick_ns_.find(cls);
+    if (it == last_class_tick_ns_.end())
+    {
+        last_class_tick_ns_[cls] = now_mono_ns;
+        return true;
+    }
+    const uint64_t interval_ns = uint64_t(interval_s > 0 ? interval_s * 1e9 : 0);
+    if (now_mono_ns < it->second || now_mono_ns - it->second < interval_ns) return false;
+    it->second = now_mono_ns;
+    return true;
+}
+
 std::vector<MonitorSample> Sampler::tick()
 {
     std::vector<MonitorSample> out;
     uint64_t now = ts_.mono_ns();
 
     // CPU: per-core + aggregate utilisation, frequency, governor.
-    platform::CpuSnapshot cpu = plat_.cpu_snapshot();
-    if (have_prev_cpu_ && cpu.busy_ticks.size() == prev_cpu_.busy_ticks.size())
+    if (class_due("cpu", now))
     {
-        double busy_total = 0, total_total = 0;
-        for (size_t i = 0; i < cpu.busy_ticks.size(); ++i)
+        platform::CpuSnapshot cpu = plat_.cpu_snapshot();
+        if (have_prev_cpu_ && cpu.busy_ticks.size() == prev_cpu_.busy_ticks.size())
         {
-            uint64_t busy = cpu.busy_ticks[i] - prev_cpu_.busy_ticks[i];
-            uint64_t total = cpu.total_ticks[i] - prev_cpu_.total_ticks[i];
-            double util = total > 0 ? double(busy) / double(total) * 100.0 : 0;
-            busy_total += busy;
-            total_total += total;
+            double busy_total = 0, total_total = 0;
+            for (size_t i = 0; i < cpu.busy_ticks.size(); ++i)
+            {
+                uint64_t busy = cpu.busy_ticks[i] - prev_cpu_.busy_ticks[i];
+                uint64_t total = cpu.total_ticks[i] - prev_cpu_.total_ticks[i];
+                double util = total > 0 ? double(busy) / double(total) * 100.0 : 0;
+                busy_total += busy;
+                total_total += total;
+                MonitorSample s;
+                s.metric = "cpu.util.core" + std::to_string(i);
+                s.value = util;
+                s.unit = "percent";
+                s.resource_class = "cpu";
+                s.mono_ns = now;
+                push(&out, s);
+            }
+            MonitorSample agg;
+            agg.metric = "cpu.util";
+            agg.value = total_total > 0 ? busy_total / total_total * 100.0 : 0;
+            agg.unit = "percent";
+            agg.resource_class = "cpu";
+            agg.mono_ns = now;
+            push(&out, agg);
+        }
+        prev_cpu_ = cpu;
+        have_prev_cpu_ = true;
+        for (size_t i = 0; i < cpu.freq_mhz.size(); ++i)
+        {
             MonitorSample s;
-            s.metric = "cpu.util.core" + std::to_string(i);
-            s.value = util;
-            s.unit = "percent";
+            s.metric = "cpu.freq_mhz.core" + std::to_string(i);
+            s.value = cpu.freq_mhz[i];
+            s.unit = "MHz";
             s.resource_class = "cpu";
             s.mono_ns = now;
             push(&out, s);
         }
-        MonitorSample agg;
-        agg.metric = "cpu.util";
-        agg.value = total_total > 0 ? busy_total / total_total * 100.0 : 0;
-        agg.unit = "percent";
-        agg.resource_class = "cpu";
-        agg.mono_ns = now;
-        push(&out, agg);
-    }
-    prev_cpu_ = cpu;
-    have_prev_cpu_ = true;
-    for (size_t i = 0; i < cpu.freq_mhz.size(); ++i)
-    {
-        MonitorSample s;
-        s.metric = "cpu.freq_mhz.core" + std::to_string(i);
-        s.value = cpu.freq_mhz[i];
-        s.unit = "MHz";
-        s.resource_class = "cpu";
-        s.mono_ns = now;
-        push(&out, s);
-    }
-    if (!cpu.governor.empty())
-    {
-        MonitorSample s;
-        s.metric = "cpu.governor_state";
-        s.value = cpu.governor == "performance" ? 1 : 0;
-        s.unit = "enum";
-        s.tags["governor"] = cpu.governor;
-        s.resource_class = "cpu";
-        s.mono_ns = now;
-        push(&out, s);
+        if (!cpu.governor.empty())
+        {
+            MonitorSample s;
+            s.metric = "cpu.governor_state";
+            s.value = cpu.governor == "performance" ? 1 : 0;
+            s.unit = "enum";
+            s.tags["governor"] = cpu.governor;
+            s.resource_class = "cpu";
+            s.mono_ns = now;
+            push(&out, s);
+        }
     }
 
     // Memory and swap.
-    platform::MemInfo mem = plat_.memory_info();
-    if (mem.total_bytes > 0)
+    if (class_due("memory", now))
     {
-        MonitorSample s;
-        s.metric = "mem.used_pct";
-        s.value = (1.0 - double(mem.available_bytes) / double(mem.total_bytes)) * 100.0;
-        s.unit = "percent";
-        s.resource_class = "memory";
-        s.mono_ns = now;
-        push(&out, s);
-        if (mem.swap_total_bytes > 0)
+        platform::MemInfo mem = plat_.memory_info();
+        if (mem.total_bytes > 0)
         {
-            MonitorSample sw;
-            sw.metric = "mem.swap_used_pct";
-            sw.value = (1.0 - double(mem.swap_free_bytes) / double(mem.swap_total_bytes)) * 100.0;
-            sw.unit = "percent";
-            sw.resource_class = "memory";
-            sw.mono_ns = now;
-            push(&out, sw);
+            MonitorSample s;
+            s.metric = "mem.used_pct";
+            s.value = (1.0 - double(mem.available_bytes) / double(mem.total_bytes)) * 100.0;
+            s.unit = "percent";
+            s.resource_class = "memory";
+            s.mono_ns = now;
+            push(&out, s);
+            if (mem.swap_total_bytes > 0)
+            {
+                MonitorSample sw;
+                sw.metric = "mem.swap_used_pct";
+                sw.value = (1.0 - double(mem.swap_free_bytes) / double(mem.swap_total_bytes)) * 100.0;
+                sw.unit = "percent";
+                sw.resource_class = "memory";
+                sw.mono_ns = now;
+                push(&out, sw);
+            }
         }
     }
 
     // Storage capacity / free space / wear indicators.
-    for (const auto& d : plat_.storage_devices())
+    if (class_due("storage", now))
     {
-        MonitorSample w;
-        w.metric = "storage.wear_pct";
-        w.value = d.wear_pct;
-        w.unit = "percent";
-        w.tags["device"] = d.name;
-        w.tags["kind"] = d.kind;
-        w.resource_class = "storage";
-        w.mono_ns = now;
-        if (d.wear_pct >= 0) push(&out, w);
-        if (d.lifetime_days_estimate > 0)
+        for (const auto& d : plat_.storage_devices())
         {
-            MonitorSample life;
-            life.metric = "storage.lifetime_days";
-            life.value = double(d.lifetime_days_estimate);
-            life.unit = "days";
-            life.tags["device"] = d.name;
-            life.resource_class = "storage";
-            life.mono_ns = now;
-            push(&out, life);
+            MonitorSample w;
+            w.metric = "storage.wear_pct";
+            w.value = d.wear_pct;
+            w.unit = "percent";
+            w.tags["device"] = d.name;
+            w.tags["kind"] = d.kind;
+            w.resource_class = "storage";
+            w.mono_ns = now;
+            if (d.wear_pct >= 0) push(&out, w);
+            if (d.lifetime_days_estimate > 0)
+            {
+                MonitorSample life;
+                life.metric = "storage.lifetime_days";
+                life.value = double(d.lifetime_days_estimate);
+                life.unit = "days";
+                life.tags["device"] = d.name;
+                life.resource_class = "storage";
+                life.mono_ns = now;
+                push(&out, life);
+            }
         }
     }
 
-    // Thermal zones.
-    for (const auto& z : plat_.thermal_zones())
+    // Thermal zones and power sources share the thermal cadence.
+    if (class_due("thermal", now))
     {
-        MonitorSample s;
-        s.metric = "thermal." + z.id;
-        s.value = z.temp_c;
-        s.unit = "celsius";
-        s.tags["label"] = z.label;
-        s.resource_class = "thermal";
-        s.mono_ns = now;
-        push(&out, s);
-    }
-
-    // Power sources (high-res window interest).
-    for (const auto& p : plat_.power_sources())
-    {
-        MonitorSample s;
-        s.metric = "power." + p.id;
-        s.value = p.percent;
-        s.unit = "percent";
-        s.tags["kind"] = p.kind;
-        s.tags["charging"] = p.charging ? "true" : "false";
-        s.resource_class = "thermal"; // power window shares the thermal cadence
-        s.mono_ns = now;
-        push(&out, s);
+        for (const auto& z : plat_.thermal_zones())
+        {
+            MonitorSample s;
+            s.metric = "thermal." + z.id;
+            s.value = z.temp_c;
+            s.unit = "celsius";
+            s.tags["label"] = z.label;
+            s.resource_class = "thermal";
+            s.mono_ns = now;
+            push(&out, s);
+        }
+        for (const auto& p : plat_.power_sources())
+        {
+            MonitorSample s;
+            s.metric = "power." + p.id;
+            s.value = p.percent;
+            s.unit = "percent";
+            s.tags["kind"] = p.kind;
+            s.tags["charging"] = p.charging ? "true" : "false";
+            s.resource_class = "thermal"; // power window shares the thermal cadence
+            s.mono_ns = now;
+            push(&out, s);
+        }
     }
 
     // Load / processes / uptime / boot count.
-    MonitorSample la;
-    la.metric = "load.avg1m";
-    la.value = plat_.load_average_1m();
-    la.unit = "load";
-    la.resource_class = "load";
-    la.mono_ns = now;
-    push(&out, la);
+    if (class_due("load", now))
+    {
+        MonitorSample la;
+        la.metric = "load.avg1m";
+        la.value = plat_.load_average_1m();
+        la.unit = "load";
+        la.resource_class = "load";
+        la.mono_ns = now;
+        push(&out, la);
+    }
+    if (class_due("system", now))
+    {
+        MonitorSample pc;
+        pc.metric = "sys.processes";
+        pc.value = double(plat_.process_count());
+        pc.unit = "count";
+        pc.resource_class = "system";
+        pc.mono_ns = now;
+        push(&out, pc);
 
-    MonitorSample pc;
-    pc.metric = "sys.processes";
-    pc.value = double(plat_.process_count());
-    pc.unit = "count";
-    pc.resource_class = "system";
-    pc.mono_ns = now;
-    push(&out, pc);
+        MonitorSample up;
+        up.metric = "sys.uptime_s";
+        up.value = double(plat_.uptime_s());
+        up.unit = "seconds";
+        up.resource_class = "system";
+        up.mono_ns = now;
+        push(&out, up);
 
-    MonitorSample up;
-    up.metric = "sys.uptime_s";
-    up.value = double(plat_.uptime_s());
-    up.unit = "seconds";
-    up.resource_class = "system";
-    up.mono_ns = now;
-    push(&out, up);
-
-    MonitorSample bc;
-    bc.metric = "sys.boot_count";
-    bc.value = double(plat_.boot_count());
-    bc.unit = "count";
-    bc.resource_class = "system";
-    bc.mono_ns = now;
-    push(&out, bc);
+        MonitorSample bc;
+        bc.metric = "sys.boot_count";
+        bc.value = double(plat_.boot_count());
+        bc.unit = "count";
+        bc.resource_class = "system";
+        bc.mono_ns = now;
+        push(&out, bc);
+    }
 
     stats_.produced += out.size();
     return out;

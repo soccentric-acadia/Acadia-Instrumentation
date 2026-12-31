@@ -107,6 +107,7 @@ TEST(MonitordSampler, CpuUtilDeltaBetweenTicks)
     c1.total_ticks = {200};
     plat.set_cpu(c1);
     s.tick();
+    ts.mono += 5ull * 1'000'000'000ull; // interval elapsed for the cpu class
     platform::CpuSnapshot c2;
     c2.cores = 1;
     c2.busy_ticks = {150}; // +50 busy
@@ -190,4 +191,33 @@ TEST(MonitordDesign, DomainWorksWithSimulatedPlatformOnly)
     FakeTs ts;
     Sampler s(plat, ts);
     EXPECT_NO_FATAL_FAILURE(s.tick());
+}
+/// @brief Per-class intervals actually gate sampling: a slow class is skipped
+/// while a fast class keeps producing.
+TEST(MonitordSampler, ClassIntervalsGateSampling)
+{
+    platform::SimulatedPlatform plat;
+    FakeTs ts;
+    Sampler s(plat, ts);
+    s.set_default_interval_s(60);
+    s.set_interval_for("thermal", 1);
+    platform::ThermalZone z;
+    z.id = "z0";
+    z.label = "cpu";
+    z.temp_c = 50;
+    plat.set_thermal("z0", "cpu", 50);
+    auto count_metric = [](const std::vector<MonitorSample>& v, const std::string& prefix) {
+        size_t n = 0;
+        for (const auto& x : v)
+            if (x.metric.rfind(prefix, 0) == 0) ++n;
+        return n;
+    };
+    // First tick: everything due.
+    auto t0 = s.tick();
+    EXPECT_GT(count_metric(t0, "thermal."), 0u);
+    // 2 seconds later: thermal due (1s), memory NOT due (60s).
+    ts.mono += 2ull * 1'000'000'000ull;
+    auto t1 = s.tick();
+    EXPECT_GT(count_metric(t1, "thermal."), 0u);
+    EXPECT_EQ(count_metric(t1, "mem."), 0u);
 }
