@@ -61,6 +61,9 @@ namespace instr
 namespace transport
 {
 
+/// @brief Maximum frames buffered per peer connection (send and receive queues).
+constexpr size_t kMaxQueuedFrames = 10000;
+
 /// @brief Proto schema version of this suite; istate refuses mismatched registrations (REQ §3.1, §11).
 constexpr uint32_t kProtoSchemaVersion = 3; // v3: application heartbeats
 
@@ -180,8 +183,20 @@ template <typename StubOuter, typename SpokeFrame, typename HubFrame> class Spok
         SpokeFrame f;
         fill(f);
         std::lock_guard<std::mutex> lk(mu_);
+        // Bounded outbound queue: a stalled/down peer must not grow the daemon's
+        // memory without limit. Oldest frames are dropped first and counted.
+        if (queue_.size() >= kMaxQueuedFrames)
+        {
+            queue_.pop_front();
+            ++frames_dropped_;
+        }
         queue_.push_back(std::move(f));
         cv_.notify_one();
+    }
+    /// @brief Outbound frames dropped because the queue was full.
+    uint64_t frames_dropped() const
+    {
+        return frames_dropped_.load();
     }
 
     /// @brief Queue an ack frame.
@@ -489,6 +504,7 @@ template <typename StubOuter, typename SpokeFrame, typename HubFrame> class Spok
     mutable std::mutex schema_mu_; ///< Guards config_schema_version_.
     std::string config_schema_version_; ///< /pst .schema-version from the last applied delivery.
     std::atomic<double> hb_interval_s_{5.0}; ///< Effective heartbeat cadence (runtime-settable).
+    std::atomic<uint64_t> frames_dropped_{0}; ///< Outbound frames dropped on queue overflow.
     std::chrono::steady_clock::time_point next_heartbeat_{}; ///< Next heartbeat deadline (guarded by mu_).
     std::mutex ctx_mu_; ///< Guards active_ctx_.
     grpc::ClientContext* active_ctx_ = nullptr; ///< In-flight stream context (guarded by ctx_mu_); stop() cancels it.
@@ -642,6 +658,9 @@ template <typename Service, typename SpokeFrame, typename HubFrame> class HubSer
     void push(const GenericHubMsg& m)
     {
         std::lock_guard<std::mutex> lk(mu_);
+        // Bounded: a slow/blocked spoke must not grow istate's memory without
+        // limit; oldest hub messages are dropped first.
+        if (out_.size() >= kMaxQueuedFrames) { out_.pop_front(); }
         out_.push_back(m);
         cv_.notify_one();
     }
