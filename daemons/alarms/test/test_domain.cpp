@@ -315,3 +315,18 @@ TEST(AlarmsRaise, EmptyOrMalformedOwnerIsRefused)
     EXPECT_EQ(bad.error.code, Errc::InvalidArgument);
     EXPECT_TRUE(f.mgr.raise(0x30220002u, "networkd", "x").ok());
 }
+
+/// @brief A re-raise by a different owner does not steal ownership (clear
+/// checks the owner, so stealing it would allow hijacking).
+TEST(AlarmsOwner, ReRaiseDoesNotChangeOwner)
+{
+    Fixture f;
+    ASSERT_TRUE(f.mgr.raise(0x30220002u, "networkd", "down").ok());
+    ASSERT_TRUE(f.mgr.raise(0x30220002u, "other-app", "still down").ok());
+    auto rec = f.mgr.find(0x30220002u);
+    ASSERT_TRUE(rec.ok());
+    EXPECT_EQ((*rec)->owner, "networkd");
+    // The original owner can clear; the other cannot.
+    EXPECT_FALSE(f.mgr.clear(0x30220002u, "other-app").ok());
+    EXPECT_TRUE(f.mgr.clear(0x30220002u, "networkd").ok());
+}

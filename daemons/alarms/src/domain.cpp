@@ -160,7 +160,10 @@ Result<AlarmStateEvent> AlarmManager::raise(uint32_t alarm_id, const std::string
     {
         existing->count++;
         existing->last_seen = make_stamp(ts_); // seq assigned once in make_stamp
-        existing->owner = owner.empty() ? existing->owner : owner;
+        // Ownership is set by the first declarer and not overwritten by a
+        // re-raise: otherwise a re-raise with a different owner would hijack
+        // the alarm and let the new owner clear it (clear() checks owner).
+        if (existing->owner.empty()) existing->owner = owner;
         if (!additional_text.empty()) existing->additional_text = additional_text;
         if (!correlated.empty()) existing->correlated = correlated;
         if (sev != existing->severity)
