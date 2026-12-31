@@ -296,8 +296,6 @@ template <typename StubOuter, typename SpokeFrame, typename HubFrame> class Spok
             // off so the operator sees it but the device keeps running (R10).
             return false;
         }
-        registered_ = true;
-
         grpc::ClientContext cctx;
         {
             std::lock_guard<std::mutex> lk(ctx_mu_);
@@ -316,6 +314,10 @@ template <typename StubOuter, typename SpokeFrame, typename HubFrame> class Spok
             }
         } ctx_guard{this};
         auto rw = stub->Channel(&cctx);
+        // Registered = the stream exists now; set it after the channel is
+        // established rather than before, so registered() is not true while
+        // the stream could still fail to open.
+        registered_ = true;
         // Writer thread.
         std::atomic<bool> stream_ok{true};
         std::thread writer([this, &rw, &stream_ok] {
