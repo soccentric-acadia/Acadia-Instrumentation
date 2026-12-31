@@ -59,6 +59,7 @@ CommandTable build_faults_table(FaultsCore* core)
                o.set("lines_scanned", JValue(double(s.lines_scanned)));
                o.set("faults_raised", JValue(double(s.faults_raised)));
                o.set("duplicates_merged", JValue(double(s.duplicates_merged)));
+               o.set("suppressed_events", JValue(double(s.suppressed_events)));
                o.set("backfill_lines", JValue(double(s.backfill_lines)));
                return CommandResult::good(o.dump());
            }});
