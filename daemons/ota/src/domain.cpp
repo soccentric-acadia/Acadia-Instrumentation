@@ -31,6 +31,7 @@
 #include "instr/common/json.h"
 
 #include <algorithm>
+#include <cctype>
 #include <ctime>
 #include <sstream>
 
@@ -49,28 +50,39 @@ namespace domain
 /// @return Negative / zero / positive, or an error for malformed versions.
 Result<int> compare_versions(const std::string& a, const std::string& b)
 {
-    auto split = [](const std::string& s) {
-        std::vector<uint64_t> out;
+    // Strict dotted-numeric parse: a malformed version ("1.x", "") is an
+    // error, not silently treated as 0 — otherwise anti-rollback compares
+    // against garbage and is lenient exactly where it must be strict.
+    auto split = [](const std::string& s, std::vector<uint64_t>* out) -> bool {
         std::string clean = s;
         if (!clean.empty() && (clean[0] == 'v' || clean[0] == 'V')) clean = clean.substr(1);
-        std::istringstream ss(clean);
-        std::string part;
-        while (std::getline(ss, part, '.'))
+        if (clean.empty()) return false;
+        size_t start = 0;
+        while (start <= clean.size())
         {
+            size_t dot = clean.find('.', start);
+            if (dot == std::string::npos) dot = clean.size();
+            const std::string part = clean.substr(start, dot - start);
+            if (part.empty()) return false;
+            for (char c : part)
+                if (!std::isdigit(static_cast<unsigned char>(c))) return false;
             try
             {
-                out.push_back(std::stoull(part));
+                out->push_back(std::stoull(part));
             }
             catch (...)
             {
-                out.push_back(0);
+                return false;
             }
+            if (dot == clean.size()) break;
+            start = dot + 1;
         }
-        while (out.size() < 3) out.push_back(0);
-        return out;
+        while (out->size() < 3) out->push_back(0);
+        return true;
     };
-    auto va = split(a);
-    auto vb = split(b);
+    std::vector<uint64_t> va, vb;
+    if (!split(a, &va)) return Result<int>::fail(Errc::InvalidArgument, "malformed version: " + a, "compare_versions");
+    if (!split(b, &vb)) return Result<int>::fail(Errc::InvalidArgument, "malformed version: " + b, "compare_versions");
     for (size_t i = 0; i < 3; ++i)
     {
         if (va[i] < vb[i]) return Result<int>::good(-1);
@@ -185,10 +197,16 @@ Error OtaEngine::verify(const ArtifactManifest& m, const std::string& enrollment
                            "verify");
     }
     // Anti-rollback: refuse downgrade below the configured minimum version.
-    auto vs_min = compare_versions(m.version, cfg_.min_version);
-    if (vs_min.ok() && *vs_min < 0) return Error::make(Errc::VersionMismatch, "refusing downgrade below minimum version " + cfg_.min_version, "anti-rollback");
+    // An unset min_version (empty) means no floor; a set one must parse.
+    if (!cfg_.min_version.empty())
+    {
+        auto vs_min = compare_versions(m.version, cfg_.min_version);
+        if (!vs_min.ok()) return Error::make(Errc::InvalidArgument, "malformed version in manifest or min_version (" + vs_min.error.message + ")", "anti-rollback");
+        if (*vs_min < 0) return Error::make(Errc::VersionMismatch, "refusing downgrade below minimum version " + cfg_.min_version, "anti-rollback");
+    }
     auto vs_run = compare_versions(m.version, running_version);
-    if (vs_run.ok() && *vs_run < 0) return Error::make(Errc::VersionMismatch, "refusing downgrade below running version " + running_version, "anti-rollback");
+    if (!vs_run.ok()) return Error::make(Errc::InvalidArgument, "malformed version in manifest or running version (" + vs_run.error.message + ")", "anti-rollback");
+    if (*vs_run < 0) return Error::make(Errc::VersionMismatch, "refusing downgrade below running version " + running_version, "anti-rollback");
     state_.state = "verified";
     state_.to_version = m.version;
     state_.from_version = running_version;

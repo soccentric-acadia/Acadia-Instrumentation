@@ -371,3 +371,25 @@ TEST(OtaSigning, Ed25519SignedArtifactVerifiesAndTamperingIsCaught)
 
     EVP_PKEY_free(key);
 }
+
+/// @brief Malformed versions are an error, not silently compared as 0.
+TEST(OtaVersions, MalformedVersionsAreRefused)
+{
+    EXPECT_FALSE(compare_versions("1.x", "2.0.0").ok());
+    EXPECT_FALSE(compare_versions("1.0.0", "").ok());
+    EXPECT_FALSE(compare_versions("1..2", "1.0.0").ok());
+    EXPECT_TRUE(compare_versions("1.0.0", "1.0.0").ok());
+}
+
+/// @brief A malformed manifest version is refused before staging (no leniency).
+TEST(OtaPipeline, MalformedManifestVersionIsRefused)
+{
+    Fixture f;
+    f.eng->set_windows({});
+    std::string body = "X";
+    auto m = f.make_manifest(body, "1.x");
+    f.eng->receive_chunk(body, 0);
+    Error e = f.eng->stage(m, "enrollment-secret", "1.0.0");
+    EXPECT_FALSE(e.ok());
+    EXPECT_EQ(e.code, Errc::InvalidArgument);
+}
