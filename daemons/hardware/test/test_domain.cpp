@@ -375,3 +375,39 @@ TEST(HardwareCan, ReceiveOnANonCanDeviceIsRefused)
     EXPECT_FALSE(mgr.can_receive("status-led", 1).ok());
     EXPECT_FALSE(mgr.can_receive("no-such-device", 1).ok());
 }
+
+/// @brief Malformed numeric args return an error instead of throwing out of
+/// the ctrl handler (which would take the daemon down).
+TEST(HardwareControl, MalformedNumericArgumentsAreRefusedNotThrown)
+{
+    platform::DeviceDescriptor desc;
+    desc.board = "sim-board";
+    platform::DeviceSpec led;
+    led.name = "led-1";
+    led.kind = "led";
+    led.capability = "led";
+    led.controls = {"led_blink"};
+    led.params["name"] = "ACT";
+    desc.devices.push_back(led);
+    platform::CapabilityManifest caps = test_capabilities();
+    platform::SimulatedPlatform plat;
+    ManualTimeSource ts;
+    DeviceManager mgr(plat, ts, desc, caps);
+    Error e = mgr.control("led-1", "led_blink", {{"on_ms", "abc"}});
+    EXPECT_FALSE(e.ok());
+    EXPECT_EQ(e.code, Errc::InvalidArgument);
+    // gpio line param from a malformed descriptor is also refused, not thrown.
+    platform::DeviceSpec gpio;
+    gpio.name = "gpio-bad";
+    gpio.kind = "gpio";
+    gpio.capability = "gpio";
+    gpio.controls = {"gpio_set"};
+    gpio.params["line"] = "not-a-number";
+    platform::DeviceDescriptor d2;
+    d2.board = "sim-board";
+    d2.devices.push_back(gpio);
+    DeviceManager mgr2(plat, ts, d2, caps);
+    Error g = mgr2.control("gpio-bad", "gpio_set", {{"value", "true"}});
+    EXPECT_FALSE(g.ok());
+    EXPECT_EQ(g.code, Errc::InvalidArgument);
+}

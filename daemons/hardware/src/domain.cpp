@@ -39,6 +39,46 @@ namespace hardware
 namespace domain
 {
 
+/// @brief Parse an integer, returning false on malformed input instead of throwing.
+/// @param text Input text.
+/// @param out Parsed value (untouched on failure).
+/// @return True when the whole string is a valid int.
+static bool parse_int(const std::string& text, int* out)
+{
+    try
+    {
+        size_t pos = 0;
+        int v = std::stoi(text, &pos);
+        if (pos != text.size()) return false;
+        *out = v;
+        return true;
+    }
+    catch (...)
+    {
+        return false;
+    }
+}
+
+/// @brief Parse an unsigned integer (base 0: hex or decimal), no exceptions.
+/// @param text Input text.
+/// @param out Parsed value (untouched on failure).
+/// @return True when the whole string is a valid unsigned long.
+static bool parse_ulong(const std::string& text, unsigned long* out)
+{
+    try
+    {
+        size_t pos = 0;
+        unsigned long v = std::stoul(text, &pos, 0);
+        if (pos != text.size()) return false;
+        *out = v;
+        return true;
+    }
+    catch (...)
+    {
+        return false;
+    }
+}
+
 /// @brief Canonical name of a check state.
 /// @param s Check state to name.
 /// @return Canonical lowercase name.
@@ -113,7 +153,8 @@ Error DeviceManager::control(const std::string& device, const std::string& contr
     if (!declared) return Error::make(Errc::NotSupported, "control op not declared for device " + device + ": " + control_op, device);
     if (dev->kind == "gpio")
     {
-        int line = std::stoi(dev->params.count("line") ? dev->params.at("line") : "-1");
+        int line = -1;
+        if (!parse_int(dev->params.count("line") ? dev->params.at("line") : "-1", &line)) return Error::make(Errc::InvalidArgument, "descriptor gpio line is not a number", device);
         if (control_op == "gpio_set")
         {
             auto it = args.find("value");
@@ -136,13 +177,18 @@ Error DeviceManager::control(const std::string& device, const std::string& contr
         if (control_op == "led_blink")
         {
             int on = 100, off = 100, reps = 3;
-            auto get = [&](const char* k, int d) {
+            auto get = [&](const char* k, int d, bool* ok) {
                 auto it = args.find(k);
-                return it != args.end() ? std::stoi(it->second) : d;
+                if (it == args.end()) return d;
+                int v = d;
+                *ok = parse_int(it->second, &v);
+                return v;
             };
-            on = get("on_ms", on);
-            off = get("off_ms", off);
-            reps = get("repeats", reps);
+            bool ok = true;
+            on = get("on_ms", on, &ok);
+            off = get("off_ms", off, &ok);
+            reps = get("repeats", reps, &ok);
+            if (!ok) return Error::make(Errc::InvalidArgument, "led blink timings must be integers", device);
             return plat_.led_blink(led_name, on, off, reps);
         }
     }
@@ -160,7 +206,9 @@ Error DeviceManager::control(const std::string& device, const std::string& contr
             auto id_it = args.find("id");
             if (id_it == args.end()) return Error::make(Errc::InvalidArgument, "id required", device);
             platform::IPlatform::CanFrame frame;
-            frame.id = uint32_t(std::stoul(id_it->second, nullptr, 0));
+            unsigned long idv = 0;
+            if (!parse_ulong(id_it->second, &idv)) return Error::make(Errc::InvalidArgument, "can id is not a number", device);
+            frame.id = uint32_t(idv);
             auto ext = args.find("extended");
             frame.extended = ext != args.end() && (ext->second == "true" || ext->second == "1");
             auto data_it = args.find("data");
@@ -225,7 +273,8 @@ Result<bool> DeviceManager::gpio_read(const std::string& device)
     if (!authorized.ok()) return Result<bool>::fail(authorized.error);
     const platform::DeviceSpec* dev = *authorized;
     if (dev->kind != "gpio") return Result<bool>::fail(Errc::NotSupported, "not a gpio device", device);
-    int line = std::stoi(dev->params.count("line") ? dev->params.at("line") : "-1");
+    int line = -1;
+    if (!parse_int(dev->params.count("line") ? dev->params.at("line") : "-1", &line)) return Result<bool>::fail(Errc::InvalidArgument, "descriptor gpio line is not a number", device);
     return plat_.gpio_get(line);
 }
 
@@ -241,7 +290,8 @@ CheckResult DeviceManager::run_check(const platform::DeviceSpec& dev, const plat
         // Cheap presence detection per kind.
         if (dev.kind == "gpio")
         {
-            int line = std::stoi(dev.params.count("line") ? dev.params.at("line") : "-1");
+            int line = -1;
+            if (!parse_int(dev.params.count("line") ? dev.params.at("line") : "-1", &line)) return make_result(dev.name, chk.name, CheckState::Unknown, "descriptor gpio line is not a number", started);
             auto v = plat_.gpio_get(line);
             if (!v.ok()) return make_result(dev.name, chk.name, CheckState::NotPresent, v.error.message, started);
             return make_result(dev.name, chk.name, CheckState::Pass, "line readable", started);
@@ -256,7 +306,8 @@ CheckResult DeviceManager::run_check(const platform::DeviceSpec& dev, const plat
     }
     if (chk.op == "gpio_toggle_read")
     {
-        int line = std::stoi(dev.params.count("line") ? dev.params.at("line") : "-1");
+        int line = -1;
+        if (!parse_int(dev.params.count("line") ? dev.params.at("line") : "-1", &line)) return make_result(dev.name, chk.name, CheckState::Unknown, "descriptor gpio line is not a number", started);
         // Behavioural sanity: set high, read back; set low, read back.
         Error e1 = plat_.gpio_set(line, true);
         if (!e1.ok()) return make_result(dev.name, chk.name, CheckState::Fail, e1.message, started);
