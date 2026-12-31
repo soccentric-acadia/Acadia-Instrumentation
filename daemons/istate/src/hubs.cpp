@@ -158,6 +158,15 @@ template <typename Service, typename SpokeFrame, typename HubFrame> class TypedH
         // silence (§3.1, §11).
         this->set_registration_fn([&core](const common::RegistrationRequest& req, bool accepted) { core.on_spoke_registration(req, accepted); });
         this->set_heartbeat_fn([&core, daemon](const common::Heartbeat& hb) { core.on_spoke_heartbeat(daemon, hb); });
+        // A spoke holding its channel open is Ready (even one that never sends
+        // data — ota, backup, alarms, logmanager); when the channel ends it is
+        // no longer attached and is marked Stopped until it re-registers.
+        this->set_channel_fn([&core, daemon](bool opened) {
+            if (opened)
+                core.orchestrator().mark_ready(daemon);
+            else
+                core.orchestrator().mark_stopped(daemon);
+        });
     }
     // Forward hub frames to this spoke's open channel.
     /// @brief Forward a hub message to this spoke's open channel.

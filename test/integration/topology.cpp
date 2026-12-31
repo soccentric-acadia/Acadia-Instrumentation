@@ -512,3 +512,24 @@ TEST(Topology, RelayCommandEnforcesControlAuthorization)
     ASSERT_TRUE(stub->RelayCommand(&ctx2, req2, &ack2).ok());
     EXPECT_TRUE(ack2.ok()) << ack2.message();
 }
+
+/// @brief A spoke that registers and holds its channel open (and sends no
+/// data) is Ready; when the hub drops its channel it is marked Stopped.
+TEST(Topology, SilentSpokeIsReadyWhileChannelOpenAndStoppedWhenItCloses)
+{
+    Topology t;
+    t.start_monitord();
+    ASSERT_TRUE(wait_for([&] {
+        auto s = t.core->orchestrator().spoke("monitord");
+        return s.ok() && (*s)->state == SpokeState::Ready;
+    })) << "monitord (a silent spoke) never became Ready";
+    // Stop the spoke's channel: it must leave the Ready set promptly.
+    t.mon->stop();
+    ASSERT_TRUE(wait_for(
+        [&] {
+            auto s = t.core->orchestrator().spoke("monitord");
+            return s.ok() && (*s)->state == SpokeState::Stopped;
+        },
+        8000))
+        << "a closed channel left the spoke Ready";
+}

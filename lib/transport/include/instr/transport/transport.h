@@ -530,6 +530,12 @@ template <typename Service, typename SpokeFrame, typename HubFrame> class HubSer
     {
         on_heartbeat_ = std::move(f);
     }
+    /// @brief Reports when a spoke's Channel stream opens (registered) and closes.
+    /// @param f Channel-state observer (true = opened, false = closed).
+    void set_channel_fn(std::function<void(bool)> f)
+    {
+        on_channel_ = std::move(f);
+    }
     /// @brief The daemon identity this hub accepts registrations from.
     /// @return The accepted spoke identity.
     const std::string& daemon() const
@@ -575,6 +581,9 @@ template <typename Service, typename SpokeFrame, typename HubFrame> class HubSer
     {
         // Reader (this thread) + writer thread.
         std::atomic<bool> open{true};
+        // A spoke that holds the stream open is ready; when it ends (or is
+        // cancelled) it is no longer attached, even if it never sent data.
+        if (on_channel_) on_channel_(true);
         std::thread writer([this, stream, &open] {
             while (open.load())
             {
@@ -610,6 +619,7 @@ template <typename Service, typename SpokeFrame, typename HubFrame> class HubSer
         cv_.notify_all();
         writer.join();
         registered_ = false;
+        if (on_channel_) on_channel_(false);
         return grpc::Status::OK;
     }
 
@@ -653,6 +663,7 @@ template <typename Service, typename SpokeFrame, typename HubFrame> class HubSer
     std::atomic<bool> refused_{false}; ///< Latched on a proto-version refusal.
     RegistrationFn on_register_; ///< Registration-reporting callback.
     HeartbeatIn on_heartbeat_; ///< Application heartbeat callback.
+    std::function<void(bool)> on_channel_; ///< Channel open/close callback.
 };
 
 // ---- istate ↔ HQ session client (HqPeer) ----
