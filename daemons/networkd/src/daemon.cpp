@@ -90,6 +90,25 @@ Error NetworkdCore::apply_time_policy(const TimePolicy& policy)
     return Error::none();
 }
 
+/// @brief Apply the enrolled WireGuard tunnel configuration (§6.2, §7.2).
+/// @param wg Tunnel configuration from enrollment.
+/// @return ok(), or the apply error.
+Error NetworkdCore::apply_tunnel(const WgConfig& wg)
+{
+    if (wg.peer_pubkey.empty() || wg.hq_endpoint.empty() || wg.device_addr.empty()) return Error::make(Errc::InvalidArgument, "tunnel config needs endpoint, device address and peer public key", "tunnel");
+    plan_.wg = wg;
+    plan_.wg_up = true;
+    Error e = apply();
+    if (!e.ok())
+    {
+        // A failed tunnel bring-up must not leave the plan claiming it is up.
+        plan_.wg_up = false;
+        return e;
+    }
+    if (event_sink_) event_sink_("tunnel_config_applied", "{\"endpoint\":\"" + wg.hq_endpoint + "\"}");
+    return Error::none();
+}
+
 /// @brief Render effective state as JSON.
 /// @return The effective state as JSON.
 std::string NetworkdCore::status_json() const
@@ -399,6 +418,22 @@ CommandTable build_networkd_table(NetworkdCore* core)
                for (const auto& s : p.source_priority) prio.push(JValue(s));
                o.set("source_priority", prio);
                return CommandResult::good(o.dump());
+           }});
+    t.add({"set-tunnel-config",
+           "apply the enrolled WireGuard tunnel configuration (delivered by istate; §6.2, §7.2)",
+           {{"hq_endpoint", true, "HQ tunnel endpoint"}, {"device_addr", true, "device tunnel address"}, {"hq_addr", false, "HQ tunnel address"}, {"peer_pubkey", true, "HQ peer public key"}, {"listen_port", false, "local listen port"}},
+           [core](const std::string& args) {
+               auto a = args_object(args);
+               if (!a.ok()) return CommandResult::from_error(a.error);
+               WgConfig wg;
+               wg.hq_endpoint = (*a).get_string("hq_endpoint");
+               wg.device_addr = (*a).get_string("device_addr");
+               wg.hq_addr = (*a).get_string("hq_addr");
+               wg.peer_pubkey = (*a).get_string("peer_pubkey");
+               wg.listen_port = uint32_t((*a).get_number("listen_port", 51820));
+               Error e = core->apply_tunnel(wg);
+               if (!e.ok()) return CommandResult::from_error(e);
+               return CommandResult::good(std::string("{\"applied\":true}"));
            }});
     t.add({"failover-rank", "rank interfaces by priority and reachability", {}, [core](const std::string&) {
                std::vector<Reachability> probes;

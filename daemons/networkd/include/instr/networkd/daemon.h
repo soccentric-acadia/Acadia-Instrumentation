@@ -157,6 +157,15 @@ class NetworkdCore
     /// @param policy Time policy from istate.
     /// @return ok(), or the render/apply error.
     Error apply_time_policy(const TimePolicy& policy);
+
+    /// @brief Apply the enrolled WireGuard tunnel configuration (§6.2, §7.2).
+    ///
+    /// The tunnel parameters come from HQ enrollment (provisioning wrote
+    /// wg-peer.yaml); istate delivers them over the hub channel so networkd
+    /// never reads /pst itself (R4). Sets plan_.wg and brings the tunnel up.
+    /// @param wg Tunnel configuration from enrollment.
+    /// @return ok(), or the apply error.
+    Error apply_tunnel(const WgConfig& wg);
     /// @brief Rendered time-daemon configuration.
     /// @return The rendered time-daemon configuration.
     const TimeDaemonConfig& time_daemons() const

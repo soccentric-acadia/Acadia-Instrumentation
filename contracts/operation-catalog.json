@@ -766,6 +766,37 @@
         ]
       },
       {
+        "name": "set-tunnel-config",
+        "description": "apply the enrolled WireGuard tunnel configuration (delivered by istate; \u00c2\u00a76.2, \u00c2\u00a77.2)",
+        "args": [
+          {
+            "name": "hq_endpoint",
+            "required": true,
+            "description": "HQ tunnel endpoint"
+          },
+          {
+            "name": "device_addr",
+            "required": true,
+            "description": "device tunnel address"
+          },
+          {
+            "name": "hq_addr",
+            "required": false,
+            "description": "HQ tunnel address"
+          },
+          {
+            "name": "peer_pubkey",
+            "required": true,
+            "description": "HQ peer public key"
+          },
+          {
+            "name": "listen_port",
+            "required": false,
+            "description": "local listen port"
+          }
+        ]
+      },
+      {
         "name": "ssh-close",
         "description": "close all inbound SSH windows",
         "args": []

@@ -384,6 +384,10 @@ class IstateCore
     /// @brief System info for the Configuration API.
     /// @return The system info as JSON.
     std::string system_info_json() const;
+    /// @brief Tunnel configuration JSON for networkd, rendered from the enrolled
+    /// wg-peer.yaml (§6.2, R4: networkd never reads /pst).
+    /// @return The tunnel config JSON, or an empty string when not enrolled.
+    std::string tunnel_config_json() const;
     /// @brief Budget usage report.
     /// @return The budget usage report as JSON.
     std::string budgets_json() const;

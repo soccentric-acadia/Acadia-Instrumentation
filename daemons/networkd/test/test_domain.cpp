@@ -194,3 +194,28 @@ TEST(NetworkdTimePolicy, SetTimePolicyCommandAppliesDeliveredPolicy)
     auto r3 = table.dispatch("set-time-policy", "not-json");
     EXPECT_FALSE(r3.ok);
 }
+
+/// @brief The set-tunnel-config command (istate delivers the enrolled tunnel
+/// config; networkd never reads /pst, R4) applies it and brings wg up.
+TEST(NetworkdTunnel, SetTunnelConfigCommandAppliesEnrolledTunnel)
+{
+    platform::SimulatedPlatform plat;
+    ManualTimeSource ts;
+    NetworkdCore core(plat, ts);
+    auto table = build_networkd_table(&core);
+
+    auto r = table.dispatch("set-tunnel-config", R"({"hq_endpoint":"hq.example:51820","device_addr":"10.10.0.5/32","hq_addr":"10.10.0.1:50051","peer_pubkey":"aGVsbG8=","listen_port":51820})");
+    ASSERT_TRUE(r.ok) << r.error_message;
+    EXPECT_EQ(core.plan().wg.hq_endpoint, "hq.example:51820");
+    EXPECT_EQ(core.plan().wg.device_addr, "10.10.0.5/32");
+    EXPECT_EQ(core.plan().wg.peer_pubkey, "aGVsbG8=");
+    EXPECT_TRUE(core.plan().wg_up);
+    // Applied through the platform (wireguard.up true).
+    bool wg_up = false;
+    for (const auto& j : plat.applied_plans())
+        if (j.find("\"up\":true") != std::string::npos && j.find("wireguard") != std::string::npos) wg_up = true;
+    EXPECT_TRUE(wg_up);
+    // An incomplete config is refused diagnosably.
+    auto bad = table.dispatch("set-tunnel-config", R"({"hq_endpoint":"hq.example:51820"})");
+    EXPECT_FALSE(bad.ok);
+}

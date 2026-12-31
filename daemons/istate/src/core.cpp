@@ -520,6 +520,22 @@ void IstateCore::on_spoke_registration(const common::RegistrationRequest& req, b
         tp.command.set_issued_by("istate");
         (void)relay_to_spoke_(req.daemon(), tp);
     }
+    // R4: networkd never reads /pst; the enrolled tunnel configuration is
+    // relayed over the hub channel on every registration (and again after
+    // enrollment completes below), so a restarted networkd re-establishes the
+    // tunnel from what HQ returned at enrollment.
+    if (req.daemon() == "networkd" && relay_to_spoke_)
+    {
+        if (auto tun = tunnel_config_json(); !tun.empty())
+        {
+            transport::GenericHubMsg tc;
+            tc.has_command = true;
+            tc.command.set_op("set-tunnel-config");
+            tc.command.set_json_args(tun);
+            tc.command.set_issued_by("istate");
+            (void)relay_to_spoke_(req.daemon(), tc);
+        }
+    }
 }
 
 /// @brief Declare an alarm through the Alarms relay (never writes the table directly).
@@ -727,6 +743,28 @@ IstateCore::ConfigAckState IstateCore::config_ack_state(const std::string& daemo
 
 /// @brief Render system info for the Configuration API.
 /// @return The system info as JSON.
+/// @brief Tunnel configuration JSON for networkd, rendered from the enrolled
+/// wg-peer.yaml (§6.2, R4).
+/// @return The tunnel config JSON, or an empty string when not enrolled.
+std::string IstateCore::tunnel_config_json() const
+{
+    auto tun = pst_.read_protected("system/networkd/wg-peer.yaml");
+    if (!tun.ok()) return std::string();
+    auto j = json_parse(*tun);
+    if (!j.ok() || !(*j).is_object()) return std::string();
+    const std::string endpoint = (*j).get_string("hq_endpoint");
+    const std::string device_addr = (*j).get_string("device_addr");
+    const std::string peer_pubkey = (*j).get_string("peer_pubkey");
+    if (endpoint.empty() || device_addr.empty() || peer_pubkey.empty()) return std::string();
+    JValue o = JValue::object();
+    o.set("hq_endpoint", JValue(endpoint));
+    o.set("device_addr", JValue(device_addr));
+    o.set("hq_addr", JValue((*j).get_string("hq_addr")));
+    o.set("peer_pubkey", JValue(peer_pubkey));
+    o.set("listen_port", JValue((*j).get_number("listen_port", 51820)));
+    return o.dump();
+}
+
 std::string IstateCore::system_info_json() const
 {
     auto fid = plat_.read_factory_identity();
