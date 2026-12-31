@@ -1,7 +1,7 @@
 #!/bin/sh
 # Build/test dependencies for a clean Ubuntu 24.04 host (INS-020). Shared by
-# .github/workflows/ci.yml and the local container reproduction, so the CI
-# package set is exercised exactly as written.
+# the Jenkins pipeline and the local Docker build container (docker/Dockerfile),
+# so the CI package set is exercised exactly as written.
 set -eu
 export DEBIAN_FRONTEND=noninteractive
 SUDO=""
