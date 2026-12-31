@@ -69,6 +69,18 @@ bool control_allowed(const std::string& actor, const std::string& op);
 /// @return The started server, or nullptr when startup failed.
 std::unique_ptr<grpc::Server> build_hub_server(IstateCore& core, const std::string& run_dir, std::vector<std::unique_ptr<grpc::Service>>* services);
 
+/// @brief Resolve the gRPC target istate should use for the HQ session (§3.4).
+///
+/// Priority: a local bridge socket (run_dir/hq.sock, for a device whose
+/// tunnel is terminated elsewhere or a build host), then the enrolled tunnel
+/// configuration's gRPC peer address (system/networkd/wg-peer.yaml), then the
+/// configured HQ endpoint (`hq_endpoint` from istate's own config). Returns an
+/// empty string when no target can be derived, in which case the session stays
+/// disabled and the northbound spool retains (R10).
+/// @param core istate core.
+/// @return "unix:<path>" or a host:port gRPC target; empty when unprovisioned.
+std::string hq_target_from_tunnel(IstateCore& core);
+
 /// @brief HQ session client: dials HqPeer over the tunnel, pushes spooled data,
 /// receives config pushes / OTA commands / backpressure.
 class HqClient

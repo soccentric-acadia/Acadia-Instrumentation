@@ -156,22 +156,22 @@ int main(int argc, char** argv)
         return 1;
     }
 
+    core.boot(defaults);
+
     // HQ session: last in the startup order, never a precondition (§7.1).
-    // Gate on a provisioned transport (task 009, H11): the default dial target
-    // is a local bridge socket that no production component serves — retrying
-    // forever against a socket that never exists was noise, and hid the fact
-    // that the HqPeer path has no HQ-side server. With INSTR_HQ_TARGET set, or
-    // the bridge socket present, the session starts; otherwise istate runs
-    // disconnected, honestly, and the northbound spool retains until one is
-    // provisioned.
-    std::string hq_target = instr::transport::uds_target(run_dir + "/hq.sock");
+    // The HQ target is derived from the enrolled tunnel configuration (the
+    // gRPC peer address inside the WireGuard tunnel, §3.4), with two explicit
+    // overrides for a build host or a device whose tunnel is terminated
+    // elsewhere: INSTR_HQ_TARGET names a gRPC target directly, and a local
+    // /run/instrumentation/hq.sock bridge socket wins if present. Without an
+    // enrolled endpoint the session is not started and the spool retains
+    // until one is provisioned (R10).
+    std::string hq_target = instr::istate::hq_target_from_tunnel(core);
     if (const char* env = ::getenv("INSTR_HQ_TARGET")) hq_target = env;
-    const bool hq_transport_provisioned = ::getenv("INSTR_HQ_TARGET") != nullptr || ::access((run_dir + "/hq.sock").c_str(), F_OK) == 0;
-    if (!hq_transport_provisioned) { log.warning(args.name, "HQ transport not provisioned (no INSTR_HQ_TARGET, no " + run_dir + "/hq.sock) — northbound session disabled; provision a bridge or tunnel target to enable it"); }
+    const bool hq_transport_provisioned = !hq_target.empty();
+    if (!hq_transport_provisioned) { log.warning(args.name, "HQ transport not provisioned (no enrolled tunnel endpoint, no INSTR_HQ_TARGET, no " + run_dir + "/hq.sock) — northbound session disabled; enroll the device or provision a bridge target to enable it"); }
     instr::istate::HqClient hq(core, log, hq_target);
     if (hq_transport_provisioned) hq.start();
-
-    core.boot(defaults);
     instr::sd_notify_ready();
 
     // Liveness sweeps + watchdog petting on the main loop. The sweep cadence

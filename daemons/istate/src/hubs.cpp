@@ -1727,6 +1727,40 @@ std::unique_ptr<grpc::Server> build_hub_server(IstateCore& core, const std::stri
 
 // ---- HQ session client ----
 
+/// @brief Resolve the gRPC target istate should use for the HQ session (§3.4).
+///
+/// Priority: a local bridge socket (run_dir/hq.sock), then the enrolled tunnel
+/// configuration's gRPC peer address (system/networkd/wg-peer.yaml), then the
+/// configured HQ endpoint (`hq_endpoint`). The bridge is a deliberate override
+/// for a build host or a device whose tunnel is terminated elsewhere; on a
+/// normal device the endpoint HQ returned at enrollment is what networkd
+/// brings the tunnel up against, so dialling that is the only address that can
+/// work.
+std::string hq_target_from_tunnel(IstateCore& core)
+{
+    const std::string bridge = core.options().run_dir + "/hq.sock";
+    if (::access(bridge.c_str(), F_OK) == 0) return transport::uds_target(bridge);
+    // Enrolled tunnel configuration (written by provisioning, §6.2).
+    auto tun = core.pst().read_protected("system/networkd/wg-peer.yaml");
+    if (tun.ok())
+    {
+        auto j = json_parse(*tun);
+        if (j.ok())
+        {
+            // The tunnel's HQ address is what the HqPeer session connects to
+            // (a gRPC listener inside the tunnel, §3.4); fall back to the
+            // public endpoint when no separate address was returned.
+            std::string addr = (*j).get_string("hq_addr");
+            if (addr.empty()) addr = (*j).get_string("hq_endpoint");
+            if (!addr.empty()) return addr;
+        }
+    }
+    // Configured endpoint (origin-tracked in istate's own config).
+    const std::string ep = core.options().hq_endpoint;
+    if (!ep.empty()) return ep;
+    return std::string();
+}
+
 /// @brief Construct the HQ client over the tunnel target.
 /// @param core istate core.
 /// @param log Logger.
