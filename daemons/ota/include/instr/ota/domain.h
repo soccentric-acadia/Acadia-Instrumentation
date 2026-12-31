@@ -83,6 +83,7 @@ struct OtaConfig
     };
     std::vector<Window> windows;                 ///< Per-device update schedule.
     uint64_t bandwidth_limit_bytes_per_s = 0;   ///< 0 = unlimited.
+    uint64_t max_artifact_bytes = 512ull * 1024 * 1024;   ///< Hard cap on the staged artifact (0 = unlimited).
 };
 
 /// @brief State-machine state of an update.

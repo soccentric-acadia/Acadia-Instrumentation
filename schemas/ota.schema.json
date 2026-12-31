@@ -64,6 +64,11 @@
         ],
         "additionalProperties": false
       }
+    },
+    "max_artifact_bytes": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Hard cap on the staged artifact in bytes (0 = unlimited)."
     }
   },
   "required": [

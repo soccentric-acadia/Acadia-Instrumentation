@@ -112,13 +112,29 @@ Result<uint64_t> OtaEngine::receive_chunk(const std::string& data, uint64_t offs
         }
     }
     if (offset != current) return Result<uint64_t>::fail(Errc::InvalidArgument, "resume mismatch: have " + std::to_string(current) + ", got offset " + std::to_string(offset), "receive_chunk");
+    // Bound the staged artifact: an endless/size-less stream must not fill
+    // /pst/state/ota. The cap is policy (max_artifact_bytes); the manifest's
+    // size_bytes is checked at verify/stage.
+    if (cfg_.max_artifact_bytes > 0 && current + data.size() > cfg_.max_artifact_bytes) return Result<uint64_t>::fail(Errc::BudgetExceeded, "artifact exceeds max_artifact_bytes (" + std::to_string(cfg_.max_artifact_bytes) + ")", "receive_chunk");
     Error e = fs_.write(staging_path(), data, /*append=*/true);
     if (!e.ok()) return Result<uint64_t>::fail(e);
     current += data.size();
     fs_.write(offset_path(), std::to_string(current));
     state_.state = "download";
-    state_.progress = 0; // caller knows total; progress refined on verify
-    emit("downloading", 0, "received " + std::to_string(current) + " bytes");
+    // Progress from the persisted manifest's total size when known.
+    double progress = 0;
+    auto man_txt = fs_.read(manifest_path());
+    if (man_txt.ok())
+    {
+        auto mj = json_parse(*man_txt);
+        if (mj.ok())
+        {
+            uint64_t total = uint64_t((*mj).get_number("size_bytes", 0));
+            if (total > 0) progress = std::min(1.0, double(current) / double(total));
+        }
+    }
+    state_.progress = progress;
+    emit("downloading", progress, "received " + std::to_string(current) + " bytes");
     return Result<uint64_t>::good(current);
 }
 
@@ -168,6 +184,7 @@ Error OtaEngine::verify(const ArtifactManifest& m, const std::string& enrollment
     auto artifact = fs_.read(staging_path());
     if (!artifact.ok()) return Error::make(Errc::NotFound, "artifact not landed on disk", staging_path());
     if (crypto::sha256(*artifact).hex() != m.sha256) return Error::make(Errc::Corrupt, "artifact integrity verification failed (sha256 mismatch)", "verify");
+    if (m.size_bytes > 0 && artifact->size() != m.size_bytes) return Error::make(Errc::Corrupt, "artifact integrity verification failed (size " + std::to_string(artifact->size()) + " != manifest size_bytes " + std::to_string(m.size_bytes) + ")", "verify");
     // Signature verification before staging (§7.9). This runs unconditionally:
     // an artifact whose origin cannot be established is refused. Skipping the
     // check when no secret happened to be configured — as this once did —
@@ -250,6 +267,15 @@ Error OtaEngine::stage(const ArtifactManifest& m, const std::string& enrollment_
 {
     Error e = verify(m, enrollment_secret, running_version);
     if (!e.ok()) return e;
+    // Persist the manifest so a resumed download can compute progress against
+    // its total size.
+    {
+        JValue mj = JValue::object();
+        mj.set("version", JValue(m.version));
+        mj.set("sha256", JValue(m.sha256));
+        mj.set("size_bytes", JValue(double(m.size_bytes)));
+        fs_.write(manifest_path(), mj.dump());
+    }
     // Maintenance window gate: updates apply only within the schedule.
     int64_t wall = ts_.wall_ns() / 1'000'000'000ll;
     if (!in_maintenance_window(wall) && !cfg_.windows.empty()) return Error::make(Errc::Busy, "outside maintenance window", "stage");
