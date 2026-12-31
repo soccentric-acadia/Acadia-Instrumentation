@@ -160,30 +160,7 @@ bool IstateCore::boot(const DefaultFileSet& defaults)
 
     // 3. Load persisted schemas for config validation (registered by wiring).
     // 4. Provisioning state machine (§6.2).
-    auto enrolled = provisioner_.run_first_boot([this](const DeviceIdentity& id) {
-        // HQ enrollment round-trip: over the tunnel when available; without the
-        // tunnel the device stays operational and enrollment retries (R10).
-        if (hq_send_)
-        {
-            JValue req = JValue::object();
-            req.set("identity", JValue(id.hostname));
-            req.set("pubkey", JValue(id.pubkey_b64()));
-            req.set("factory_sig", JValue(id.factory_sig));
-            // Synchronous enrollment via the HQ session is wired in production; the
-            // simulated HQ responds through the same callback.
-            if (hq_send_("enroll", req.dump()))
-            {
-                TunnelConfig t;
-                // The endpoint istate supplies when HQ's answer does not carry
-                // one — configured, not compiled in (§6).
-                t.hq_endpoint = options().hq_endpoint.empty() ? "hq:51820" : options().hq_endpoint;
-                t.valid = true;
-                return Result<TunnelConfig>::good(t);
-            }
-            return Result<TunnelConfig>::fail(Errc::Unavailable, "HQ unreachable for enrollment", "enroll");
-        }
-        return Result<TunnelConfig>::fail(Errc::Unavailable, "no HQ transport wired", "enroll");
-    });
+    auto enrolled = provisioner_.run_first_boot([this](const DeviceIdentity& id) { return enroll_with_hq(id); });
     if (enrolled.ok())
         log_.info("istate", "provisioning state: " + std::string(provisioner_.state_name(provisioner_.state())));
     else
@@ -570,6 +547,58 @@ void IstateCore::clear_alarm(uint32_t alarm_id)
     m.command.set_json_args(args.dump());
     m.command.set_issued_by("istate");
     (void)relay_to_spoke_("alarms", m);
+}
+
+/// @brief HQ enrollment round-trip for a device identity (§6.2).
+/// @param id Device identity to enroll.
+/// @return The tunnel configuration, or an error when HQ is unreachable.
+Result<TunnelConfig> IstateCore::enroll_with_hq(const DeviceIdentity& id)
+{
+    if (!hq_send_) return Result<TunnelConfig>::fail(Errc::Unavailable, "no HQ transport wired", "enroll");
+    JValue req = JValue::object();
+    req.set("identity", JValue(id.hostname));
+    req.set("pubkey", JValue(id.pubkey_b64()));
+    req.set("factory_sig", JValue(id.factory_sig));
+    if (hq_send_("enroll", req.dump()))
+    {
+        TunnelConfig t;
+        // The endpoint istate supplies when HQ's answer does not carry one —
+        // configured, not compiled in (§6).
+        t.hq_endpoint = options().hq_endpoint.empty() ? "hq:51820" : options().hq_endpoint;
+        t.valid = true;
+        return Result<TunnelConfig>::good(t);
+    }
+    return Result<TunnelConfig>::fail(Errc::Unavailable, "HQ unreachable for enrollment", "enroll");
+}
+
+/// @brief Retry HQ enrollment after a deferred first-boot attempt (R10).
+/// @return True when the device became Operational.
+bool IstateCore::retry_enrollment()
+{
+    if (provisioner_.state() == Provisioner::State::Operational) return true;
+    auto r = provisioner_.retry_enrollment([this](const DeviceIdentity& id) { return enroll_with_hq(id); });
+    if (!r.ok())
+    {
+        log_.warning("istate", "enrollment retry deferred: " + r.error.str());
+        return false;
+    }
+    log_.info("istate", "provisioning state: " + std::string(provisioner_.state_name(provisioner_.state())));
+    timeline_.append("enrollment", "istate", "{\"enrolled\":true}", ts_);
+    // A device that just enrolled has a tunnel config to hand networkd on its
+    // next registration; push it now too in case networkd is already attached.
+    if (relay_to_spoke_)
+    {
+        if (auto tun = tunnel_config_json(); !tun.empty())
+        {
+            transport::GenericHubMsg tc;
+            tc.has_command = true;
+            tc.command.set_op("set-tunnel-config");
+            tc.command.set_json_args(tun);
+            tc.command.set_issued_by("istate");
+            (void)relay_to_spoke_("networkd", tc);
+        }
+    }
+    return true;
 }
 
 /// @brief Apply istate's own configuration to the running options.

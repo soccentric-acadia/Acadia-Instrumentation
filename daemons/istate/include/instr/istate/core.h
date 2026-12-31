@@ -402,6 +402,15 @@ class IstateCore
     /// @return True when performed, or an error.
     Result<bool> factory_reset(const std::string& actor, const std::string& confirmation);
 
+    /// @brief Retry HQ enrollment after a deferred first-boot attempt (R10).
+    ///
+    /// Called periodically while provisioning is not Operational (e.g. the
+    /// tunnel/HQ came up after boot). Re-uses the persisted device keypair;
+    /// does not regenerate it. When it succeeds the tunnel configuration is
+    /// rendered to networkd on its next registration.
+    /// @return True when the device became Operational.
+    bool retry_enrollment();
+
     /// @brief Unclean-shutdown detection (§11).
     ///
     /// The clean-shutdown marker lives under /pst/state (persistent — /run is
@@ -426,6 +435,11 @@ class IstateCore
     }
 
   private:
+    /// @brief HQ enrollment round-trip for a device identity (§6.2).
+    /// @param id Device identity to enroll.
+    /// @return The tunnel configuration, or an error.
+    Result<TunnelConfig> enroll_with_hq(const DeviceIdentity& id);
+
     IstateOptions opts_;              ///< Runtime options (guarded by opts_mu_).
     mutable std::mutex opts_mu_;       ///< Guards opts_ against concurrent applies.
     IFileSystem& fs_;                  ///< Storage backend.

@@ -130,6 +130,15 @@ class Provisioner
     /// @return The new identity, or an error.
     Result<DeviceIdentity> rotate_key(const EnrollFn& enroll_fn);
 
+    /// @brief Retry enrollment for an already-keyed device whose first attempt
+    /// failed (e.g. HQ was unreachable at boot, R10).
+    ///
+    /// Re-uses the persisted device keypair and identity; does not regenerate
+    /// keys. On success persists the tunnel config and becomes Operational.
+    /// @param enroll_fn HQ enrollment round-trip.
+    /// @return The identity, or an error when still not enrolled.
+    Result<DeviceIdentity> retry_enrollment(const EnrollFn& enroll_fn);
+
     /// @brief Hostname derivation from factory identity.
     /// @param id Factory identity to derive the hostname from.
     /// @return The derived hostname.

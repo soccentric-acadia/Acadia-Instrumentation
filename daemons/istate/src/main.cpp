@@ -216,6 +216,7 @@ int main(int argc, char** argv)
     // every iteration (1 s) so the software watchdog's 30 s staleness window
     // never trips on a long configured heartbeat interval.
     double last_sweep_s = -1.0;
+    double last_enroll_retry_s = -1.0;
     instr::run_until_stop(
         stop,
         [&] {
@@ -236,6 +237,13 @@ int main(int argc, char** argv)
             const auto cur = core.options();
             core.orchestrator().set_watchdog_grace_s(cur.liveness_hang_timeout_s);
             const double now_s = double(ts.mono_ns()) / 1e9;
+            // Enrollment retry (R10): a device whose first-boot enroll failed
+            // (HQ/tunnel not up yet) retries until it becomes Operational.
+            if (last_enroll_retry_s < 0.0 || now_s - last_enroll_retry_s >= 30.0)
+            {
+                last_enroll_retry_s = now_s;
+                (void)core.retry_enrollment();
+            }
             if (last_sweep_s < 0.0 || now_s - last_sweep_s >= cur.heartbeat_interval_s)
             {
                 last_sweep_s = now_s;

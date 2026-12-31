@@ -128,6 +128,44 @@ Result<DeviceIdentity> Provisioner::rotate_key(const EnrollFn& enroll_fn)
     return generate_and_enroll(true, enroll_fn);
 }
 
+/// @brief Retry enrollment for an already-keyed device whose first attempt
+/// failed (HQ unreachable at boot, R10).
+/// @param enroll_fn HQ enrollment round-trip.
+/// @return The identity, or an error when still not enrolled.
+Result<DeviceIdentity> Provisioner::retry_enrollment(const EnrollFn& enroll_fn)
+{
+    // A device that already has a keypair but no tunnel needs enrollment
+    // again — never a fresh keypair (that would invalidate the HQ record).
+    auto pub = pst_.read_protected("system/istate/wg-public.key");
+    auto host = pst_.read_protected("system/istate/hostname");
+    if (!pub.ok() || !host.ok()) return Result<DeviceIdentity>::fail(Errc::Unavailable, "no device keypair to enroll", "enroll");
+    identity_.wg_public_key = *pub;
+    identity_.hostname = *host;
+    auto fid = plat_.read_factory_identity();
+    if (!fid.ok()) return Result<DeviceIdentity>::fail(fid.error);
+    if (fid->identity_secret.empty()) return Result<DeviceIdentity>::fail(Errc::Unavailable, "no factory secret — enrollment refused", "provision");
+    identity_.serial = fid->serial;
+    identity_.hw_revision = fid->hw_revision;
+    identity_.board_variant = fid->board_variant;
+    identity_.mfg_date = fid->mfg_date;
+    std::string sig(reinterpret_cast<const char*>(crypto::hmac_sha256(fid->identity_secret, identity_.wg_public_key).b.data()), 32);
+    identity_.factory_sig = crypto::base64_encode(sig);
+    state_ = State::Enrolling;
+    auto enrolled = enroll_fn(identity_);
+    if (!enrolled.ok()) return Result<DeviceIdentity>::fail(enrolled.error);
+    tunnel_ = *enrolled;
+    tunnel_.valid = true;
+    JValue peer = JValue::object();
+    peer.set("hq_endpoint", JValue(tunnel_.hq_endpoint));
+    peer.set("device_addr", JValue(tunnel_.device_addr));
+    peer.set("hq_addr", JValue(tunnel_.hq_addr));
+    peer.set("peer_pubkey", JValue(tunnel_.peer_pubkey_b64));
+    Error e = pst_.write_protected("system/networkd/wg-peer.yaml", peer.dump());
+    if (!e.ok()) return Result<DeviceIdentity>::fail(e);
+    state_ = State::Operational;
+    return Result<DeviceIdentity>::good(identity_);
+}
+
 /// @brief Shared body of first-boot and rotation.
 /// @param rotation True when this is a key rotation.
 /// @param enroll_fn HQ enrollment round-trip.

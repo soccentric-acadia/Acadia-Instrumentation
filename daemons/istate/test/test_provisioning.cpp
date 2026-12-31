@@ -135,3 +135,30 @@ TEST(Provisioning, KeyRotationWithoutSiteVisit)
     ASSERT_TRUE(pub_now.ok());
     EXPECT_EQ(*pub_now, rotated->wg_public_key);
 }
+
+/// @brief Enrollment retry re-uses the device keypair and succeeds once HQ is
+/// reachable — no regeneration of keys (§6.2, R10).
+TEST(Provisioning, RetryEnrollmentReusesKeyAndSucceeds)
+{
+    ProvFixture f;
+    // First boot: HQ unreachable → deferred, keypair generated and persisted.
+    auto first = f.prov.run_first_boot([](const DeviceIdentity&) { return Result<TunnelConfig>::fail(Errc::Unavailable, "hq down", "enroll"); });
+    ASSERT_FALSE(first.ok());
+    auto pub_before = f.pst.read_protected("system/istate/wg-public.key");
+    ASSERT_TRUE(pub_before.ok());
+    // Retry with HQ up: succeeds with the same key.
+    auto retried = f.prov.retry_enrollment([&](const DeviceIdentity& id) {
+        EXPECT_EQ(id.pubkey_b64(), *pub_before);
+        TunnelConfig t;
+        t.hq_endpoint = "hq.example:51820";
+        t.device_addr = "10.0.0.5";
+        t.hq_addr = "10.0.0.1";
+        t.peer_pubkey_b64 = "hq-pub";
+        return Result<TunnelConfig>::good(t);
+    });
+    ASSERT_TRUE(retried.ok()) << retried.error.str();
+    EXPECT_EQ(f.prov.state(), Provisioner::State::Operational);
+    auto peer = f.pst.read_protected("system/networkd/wg-peer.yaml");
+    ASSERT_TRUE(peer.ok());
+    EXPECT_NE(peer->find("hq.example:51820"), std::string::npos);
+}
