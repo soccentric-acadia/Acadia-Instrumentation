@@ -202,6 +202,13 @@ Error NativeFileSystem::set_mode(const std::string& path, uint32_t mode)
     return Error::none();
 }
 
+bool NativeFileSystem::is_dir(const std::string& path)
+{
+    struct stat st;
+    if (::stat(path.c_str(), &st) != 0) return false;
+    return S_ISDIR(st.st_mode);
+}
+
 // ---------------- SimulatedFileSystem ----------------
 
 /// @brief Internal helper deciding whether a key denotes a directory.

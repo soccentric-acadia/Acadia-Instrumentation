@@ -111,14 +111,16 @@ static void collect(IFileSystem& fs, const std::string& root, const std::string&
         std::string full = root + "/" + child_rel;
         if (fs.exists(full))
         {
-            if (!fs.list_dir(full).ok())
+            // is_dir() distinguishes "directory" from "not a directory" without
+            // conflating the latter with a permission error (which list_dir's
+            // failure would).
+            if (fs.is_dir(full)) { collect(fs, root, child_rel, excludes, out); }
+            else
             {
-                // Regular file (list_dir fails on files).
                 if (BackupEngine::excluded_path(child_rel, excludes)) continue;
                 auto content = fs.read(full);
                 if (content.ok()) out->emplace_back(child_rel, *content);
             }
-            else { collect(fs, root, child_rel, excludes, out); }
         }
     }
 }

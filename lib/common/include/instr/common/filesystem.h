@@ -109,6 +109,18 @@ class IFileSystem
     {
         return a.empty() ? b : (a.back() == '/' ? a + b : a + "/" + b);
     }
+    /// @brief True when @p path exists and is a directory.
+    ///
+    /// Default is false (in-memory backends override it). Used instead of
+    /// probing with list_dir(), whose failure conflates "not a directory"
+    /// with "permission denied".
+    /// @param path Path to test.
+    /// @return True when the path is an existing directory.
+    virtual bool is_dir(const std::string& path)
+    {
+        (void)path;
+        return false;
+    }
     /// @brief Set a file's permission bits (POSIX mode, e.g. 0600).
     ///
     /// Default is a no-op (in-memory backends have no mode bits); the native
@@ -186,6 +198,10 @@ class NativeFileSystem : public IFileSystem
     /// @param mode Permission bits (e.g. 0600).
     /// @return ok(), or the I/O error.
     Error set_mode(const std::string& path, uint32_t mode) override;
+    /// @brief True when @p path exists and is a directory.
+    /// @param path Path to test.
+    /// @return True when it is a directory.
+    bool is_dir(const std::string& path) override;
 };
 
 /// @brief In-memory implementation with fault injectors (REQ §12: storage errors, corrupt reads, full disk, failed renames).
@@ -244,6 +260,13 @@ class SimulatedFileSystem : public IFileSystem
     /// @param path Path to flush.
     /// @return ok(), or the underlying I/O error.
     Error fsync_path(const std::string& path) override;
+    /// @brief True when @p path exists and is a directory.
+    /// @param path Path to test.
+    /// @return True when it is a directory.
+    bool is_dir(const std::string& path) override
+    {
+        return dirs_.count(path) > 0;
+    }
 
     /// @brief Fail writes from the n-th write onwards (1-based; 0 disables).
     /// @param n Write number to fail from (1-based; 0 disables).
