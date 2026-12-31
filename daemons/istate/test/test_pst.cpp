@@ -80,6 +80,25 @@ TEST(PstStore, CorruptFileFallsBackToRedundantCopy)
     EXPECT_EQ((*doc).get_int("interval"), 10); // recovered from .bak
 }
 
+/// @brief mount() validates state/ (and nested dirs), not only system/.
+TEST(PstStore, MountValidatesStateTree)
+{
+    PstFixture f;
+    f.pst.mount();
+    f.pst.seed_defaults(f.defaults);
+    // A protected file under state/ (checksum + .bak), then corrupt it.
+    ASSERT_TRUE(f.pst.write_protected("state/alarms/active.db", "v1").ok());
+    ASSERT_TRUE(f.pst.write_protected("state/alarms/active.db", "v2").ok()); // bak = v1, primary = v2
+    f.fs.corrupt_reads_of("/pst/state/alarms/active.db", 1);
+    auto rep = f.pst.mount();
+    // The corrupt primary falls back to the redundant copy and is reported.
+    EXPECT_FALSE(rep.recovered_from_backup.empty());
+    // Unprotected state files (no checksum) are not flagged as corrupt.
+    f.fs.write("/pst/state/clean-shutdown", "123");
+    auto rep2 = f.pst.mount();
+    EXPECT_TRUE(rep2.corrupt.empty());
+}
+
 /// @brief Schema version drives migration of defaults across updates.
 TEST(PstStore, SchemaVersionAndMigration)
 {

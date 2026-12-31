@@ -23,7 +23,10 @@
 
 #include "instr/istate/pst.h"
 
+#include "instr/common/crypto.h"
+
 #include <algorithm>
+#include <functional>
 
 namespace instr
 {
@@ -91,29 +94,47 @@ PstStore::MountReport PstStore::mount()
 
     // Validate every protected file; fall back to the redundant copy on
     // corruption. Unrecoverable files are reported, never fatal (§11).
-    auto walk = [&](const std::string& rel) {
+    //
+    // Recursive: system/ has nested per-daemon config dirs and state/ holds
+    // alarms/active.db, the spool, ota staging and the audit log. Files that
+    // were written protected (checksum sidecar) must verify; unprotected
+    // state files are left alone. Both trees are walked, and a corrupt file
+    // with no usable redundant copy lands in rep.corrupt so the boot can
+    // report it (never fatal, §11).
+    std::function<void(const std::string&)> walk = [&](const std::string& rel) {
         auto entries = fs_.list_dir(path(rel));
         if (!entries.ok()) return;
         for (const auto& name : *entries)
         {
-            if (name.rfind(".checksum") != std::string::npos || name.rfind(".bak") != std::string::npos) continue;
+            if (name.rfind(".checksum") != std::string::npos || name.rfind(".bak") != std::string::npos || name == "." || name == "..") continue;
             std::string rel_file = rel.empty() ? name : rel + "/" + name;
-            auto content = AtomicFile::read_protected(fs_, path(rel_file));
-            if (content.ok()) continue;
-            auto bak = fs_.read(path(rel_file) + ".bak");
-            if (bak.ok()) { rep.recovered_from_backup.push_back(rel_file); }
-            else { rep.corrupt.push_back(rel_file); }
+            const std::string full = path(rel_file);
+            // A directory recurses; a file is checksum-verified when it has a
+            // checksum sidecar (read_protected passes unprotected files
+            // straight through).
+            if (fs_.list_dir(full).ok())
+            {
+                walk(rel_file);
+                continue;
+            }
+            // Only checksummed files are validated (read_protected passes
+            // unprotected files straight through).
+            auto sum = fs_.read(AtomicFile::checksum_path(full));
+            if (!sum.ok()) continue;
+            auto content = AtomicFile::read_protected(fs_, full);
+            if (!content.ok())
+            {
+                rep.corrupt.push_back(rel_file);
+                continue;
+            }
+            // read_protected silently falls back to the .bak copy; report that
+            // recovery so the operator sees the primary was corrupt (§11).
+            auto primary = fs_.read(full);
+            if (!primary.ok() || crypto::sha256(*primary).hex() != *sum) { rep.recovered_from_backup.push_back(rel_file); }
         }
     };
-    auto sys = fs_.list_dir(path("system"));
-    if (sys.ok())
-    {
-        for (const auto& d : *sys)
-        {
-            auto sub = fs_.list_dir(path("system/" + d));
-            if (sub.ok()) walk("system/" + d);
-        }
-    }
+    walk("system");
+    walk("state");
     rep.ok = true;
     return rep;
 }
