@@ -1225,13 +1225,9 @@ class ConfigurationApiImpl final : public istate::ConfigurationApi::Service
     /// @return gRPC status.
     grpc::Status RotateKey(grpc::ServerContext*, const istate::RotateKeyRequest* req, common::Ack* reply) override
     {
-        // Key rotation without a site visit (§6.2).
-        auto r = core_.provisioner().rotate_key([](const DeviceIdentity&) {
-            // HQ re-enrollment over the tunnel; simulated wiring in tests.
-            TunnelConfig t;
-            t.valid = true;
-            return Result<TunnelConfig>::good(t);
-        });
+        // Key rotation without a site visit (§6.2): regenerate and re-enroll
+        // through the real HQ enrollment path.
+        auto r = core_.rotate_tunnel_key();
         reply->set_ok(r.ok());
         if (!r.ok())
             reply->set_message(r.error.str());

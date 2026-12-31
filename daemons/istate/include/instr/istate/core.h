@@ -415,6 +415,10 @@ class IstateCore
     /// @return True when performed, or an error.
     Result<bool> factory_reset(const std::string& actor, const std::string& confirmation);
 
+    /// @brief Rotate the tunnel key and re-enroll with HQ (§6.2).
+    /// @return The new device identity, or an error.
+    Result<DeviceIdentity> rotate_tunnel_key();
+
     /// @brief Retry HQ enrollment after a deferred first-boot attempt (R10).
     ///
     /// Called periodically while provisioning is not Operational (e.g. the

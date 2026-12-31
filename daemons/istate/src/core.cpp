@@ -580,6 +580,16 @@ Result<TunnelConfig> IstateCore::enroll_with_hq(const DeviceIdentity& id)
     return Result<TunnelConfig>::fail(Errc::Unavailable, "HQ unreachable for enrollment", "enroll");
 }
 
+/// @brief Rotate the tunnel key and re-enroll with HQ (§6.2).
+/// @return The new device identity, or an error.
+Result<DeviceIdentity> IstateCore::rotate_tunnel_key()
+{
+    auto r = provisioner_.rotate_key([this](const DeviceIdentity& id) { return enroll_with_hq(id); });
+    if (!r.ok()) return r;
+    timeline_.append("enrollment", "istate", "{\"rotated\":true}", ts_);
+    return r;
+}
+
 /// @brief Retry HQ enrollment after a deferred first-boot attempt (R10).
 /// @return True when the device became Operational.
 bool IstateCore::retry_enrollment()
