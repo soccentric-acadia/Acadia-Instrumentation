@@ -10,5 +10,5 @@ $SUDO apt-get update
 $SUDO apt-get install -y --no-install-recommends \
     build-essential cmake ninja-build pkg-config python3 python3-yaml git ca-certificates \
     protobuf-compiler protobuf-compiler-grpc libprotobuf-dev libgrpc++-dev \
-    libyaml-cpp-dev libgtest-dev libgmock-dev libssl-dev \
+    libyaml-cpp-dev libgtest-dev libgmock-dev libssl-dev zlib1g-dev \
     clang-format-18

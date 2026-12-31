@@ -26,6 +26,8 @@
 #include <algorithm>
 #include <sstream>
 
+#include <zlib.h>
+
 #include "instr/common/crypto.h"
 #include "instr/common/json.h"
 #include "instr/common/tar.h"
@@ -60,6 +62,33 @@ Result<const SourceSpec*> LogStore::find(const std::string& name) const
     return Result<const SourceSpec*>::fail(Errc::NotFound, "unknown log source: " + name, "logmanager");
 }
 
+/// @brief gzip-compress a byte string (RFC 1952), for rotated log files.
+/// @param in Raw bytes.
+/// @return The gzip stream.
+static std::string gzip_bytes(const std::string& in)
+{
+    z_stream zs{};
+    if (deflateInit2(&zs, Z_DEFAULT_COMPRESSION, Z_DEFLATED, 15 + 16, 8, Z_DEFAULT_STRATEGY) != Z_OK) return std::string();
+    zs.next_in = reinterpret_cast<Bytef*>(const_cast<char*>(in.data()));
+    zs.avail_in = uInt(in.size());
+    std::string out;
+    char buf[16384];
+    int rc = Z_OK;
+    do {
+        zs.next_out = reinterpret_cast<Bytef*>(buf);
+        zs.avail_out = sizeof(buf);
+        rc = deflate(&zs, Z_FINISH);
+        if (rc != Z_OK && rc != Z_STREAM_END)
+        {
+            deflateEnd(&zs);
+            return std::string();
+        }
+        out.append(buf, sizeof(buf) - zs.avail_out);
+    } while (rc != Z_STREAM_END);
+    deflateEnd(&zs);
+    return out;
+}
+
 /// @brief Append one line, rotating the active file when oversized.
 /// @param source Source to append to.
 /// @param line Line to store.
@@ -79,18 +108,32 @@ Error LogStore::append(const std::string& source, const LogLine& line)
     if (cur + text.size() > spec->rotate_size_bytes && cur > 0)
     {
         // Rotate: active → source.N (compressed when configured), shifting others.
+        // Every existing rotated file (plain or .gz) moves up by one, and its
+        // existing extension (.gz) is preserved so compressed archives stay
+        // compressed as they age out.
         for (int i = int(spec->retention_files) - 1; i >= 1; --i)
         {
-            std::string from = fs_.join(base_, source + ".log." + std::to_string(i));
-            std::string to = fs_.join(base_, source + ".log." + std::to_string(i + 1));
-            if (fs_.exists(from)) fs_.rename(from, to);
+            const std::string base_name = source + ".log." + std::to_string(i);
+            for (const std::string& suffix : {std::string(), std::string(".gz")})
+            {
+                std::string from = fs_.join(base_, base_name + suffix);
+                std::string to = fs_.join(base_, source + ".log." + std::to_string(i + 1) + suffix);
+                if (fs_.exists(from)) fs_.rename(from, to);
+            }
         }
         fs_.rename(active_path(source), fs_.join(base_, source + ".log.1"));
         if (spec->compress)
         {
-            // Compression of rotated files happens at prune time (batched); the
-            // renamed file is marked via content hash in retention. For rotation
-            // correctness alone, renaming suffices.
+            // Compress the freshly rotated file to <name>.log.1.gz (RFC 1952);
+            // the plain rotated file is removed on success. Files are named
+            // .log.<N>.gz so retention's files_for()/prune still match them.
+            auto raw = fs_.read(fs_.join(base_, source + ".log.1"));
+            std::string gz = raw.ok() ? gzip_bytes(*raw) : std::string();
+            if (raw.ok() && !gz.empty())
+            {
+                fs_.write(fs_.join(base_, source + ".log.1.gz"), gz);
+                fs_.remove(fs_.join(base_, source + ".log.1"), false);
+            }
         }
     }
     Error e = fs_.write(active_path(source), text, /*append=*/true);

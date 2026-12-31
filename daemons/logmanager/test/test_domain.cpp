@@ -84,6 +84,29 @@ TEST(LogStore, AppendsAndRotatesBySize)
     EXPECT_GE(files.size(), 2u);
 }
 
+/// @brief Compression: rotated files become gzip archives when compress is on.
+TEST(LogStore, CompressionWritesGzipRotatedFiles)
+{
+    Fixture f;
+    std::vector<SourceSpec> sources;
+    SourceSpec s;
+    s.name = "app";
+    s.kind = "file";
+    s.path = "/var/log/app.log";
+    s.level = "INFO";
+    s.rotate_size_bytes = 100;
+    s.retention_files = 2;
+    s.compress = true;
+    sources.push_back(s);
+    f.core.store().configure(sources);
+    for (int i = 0; i < 20; ++i) ASSERT_TRUE(f.core.store().append("app", line(f.ts.mono_ns(), "INFO", std::to_string(i))).ok());
+    auto files = f.core.store().files_for("app");
+    bool saw_gz = false;
+    for (const auto& name : files)
+        if (name.size() > 3 && name.compare(name.size() - 3, 3, ".gz") == 0) saw_gz = true;
+    EXPECT_TRUE(saw_gz) << "no compressed rotated file was written";
+}
+
 /// @brief Retention keeps only the configured number of rotated files.
 TEST(LogStore, RetentionKeepsOnlyConfiguredRotations)
 {

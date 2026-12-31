@@ -26,7 +26,8 @@ target_link_libraries(instr_common PUBLIC yaml-cpp Threads::Threads)
 # SHA-256, HMAC, X25519, ChaCha20(-Poly1305), HKDF and Ed25519 signature
 # verification — no hand-written primitives. Required, not optional.
 find_package(OpenSSL REQUIRED)
-target_link_libraries(instr_common PUBLIC OpenSSL::Crypto)
+find_package(ZLIB REQUIRED)
+target_link_libraries(instr_common PUBLIC OpenSSL::Crypto ZLIB::ZLIB)
 target_compile_definitions(instr_common PUBLIC INSTR_HAVE_OPENSSL=1)
 target_compile_features(instr_common PUBLIC cxx_std_17)
 # Warning flags: GNU/Clang only, same guard as the top level.
