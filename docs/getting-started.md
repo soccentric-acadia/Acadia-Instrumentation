@@ -11,6 +11,9 @@ make setup
 make build
 ```
 
+All `make` targets run in the Docker build container by default; pass
+`BUILD_IN_DOCKER=0` to run the same commands with the host toolchain.
+
 ## Run
 
 On a device the image starts `instr-istate.service`, which orchestrates the spokes. On a build host, after `make build`, the integration harness runs the whole topology on a simulated platform (see [overview](overview.md)).
