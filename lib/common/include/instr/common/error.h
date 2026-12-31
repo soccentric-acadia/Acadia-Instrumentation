@@ -26,6 +26,7 @@
  */
 
 #pragma once
+#include <cassert>
 #include <string>
 #include <utility>
 
@@ -130,22 +131,34 @@ template <typename T> struct Result
     /// @brief Access the payload (const overload); only valid when ok().
     const T& operator*() const
     {
+        assert_ok();
         return value;
     }
     /// @brief Access the payload; only valid when ok().
     T& operator*()
     {
+        assert_ok();
         return value;
     }
     /// @brief Member access to the payload (const overload); only valid when ok().
     const T* operator->() const
     {
+        assert_ok();
         return &value;
     }
     /// @brief Member access to the payload; only valid when ok().
     T* operator->()
     {
+        assert_ok();
         return &value;
+    }
+
+    /// @brief Fail loudly in debug builds when the payload is read on an error.
+    void assert_ok() const
+    {
+#ifndef NDEBUG
+        assert(ok() && "Result payload accessed on an error");
+#endif
     }
 
     /// @brief Construct a success result carrying @p v.

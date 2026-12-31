@@ -94,7 +94,8 @@ TEST(BackupCrypto, ArchiveIsEncryptedNotPlainTar)
     ASSERT_TRUE(blob.ok());
     // The archive must not be a plain ustar (encrypted payload).
     auto as_tar = tar::read_ustar(*blob);
-    EXPECT_TRUE(as_tar->empty()); // decryption required
+    // Decryption required: the sealed blob is not a readable ustar.
+    if (as_tar.ok()) EXPECT_TRUE(as_tar->empty());
     // And must not contain the config plaintext.
     EXPECT_EQ(blob->find("mode: dhcp"), std::string::npos);
 }
