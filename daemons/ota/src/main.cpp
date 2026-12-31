@@ -63,7 +63,24 @@ int main(int argc, char** argv)
     cfg.min_version = "0.0.0";
     cfg.confirm_timeout_s = 600;
     instr::ota::OtaCore core(fs, plat, ts, cfg);
-    core.set_secret_provider([] { return std::string(); }); // istate injects via relay
+    // Trusted release signing public keys (§7.9), provisioned read-only by the
+    // image under /pst/factory/keys. Without them verify() falls back to the
+    // enrollment secret; with neither, artifacts are refused.
+    {
+        size_t loaded = 0;
+        instr::Error ke = core.load_release_keys(fs, root + "/pst/factory/keys", &loaded);
+        if (!ke.ok())
+            log.warning("ota", "release keys unreadable: " + ke.str());
+        else if (loaded == 0)
+            log.warning("ota", "no release signing keys provisioned under /pst/factory/keys — artifacts will fall back to the shared-secret path");
+        else
+            log.info("ota", "loaded " + std::to_string(loaded) + " release signing key(s)");
+    }
+    // The legacy shared-secret path uses the factory identity secret.
+    core.set_secret_provider([&plat] {
+        auto fid = plat.read_factory_identity();
+        return fid.ok() ? fid->identity_secret : std::string();
+    });
     core.set_running_version_provider([] { return std::string(INSTR_VERSION); });
     core.set_clock_provider([&ts] { return ts.mono_ns(); });
     core.set_wall_provider([&ts] { return ts.wall_ns() / 1'000'000'000ll; });

@@ -97,6 +97,38 @@ class OtaCore
     {
         return engine_;
     }
+    /// @brief Load trusted release signing public keys from the image key directory (§7.9).
+    ///
+    /// Same layout as istate's config-signing keys: `<key-id>.pub` files holding
+    /// either 32 raw bytes or the base64 wire form. Missing directory is not an
+    /// error (the legacy shared-secret path still works, loudly).
+    /// @param key_dir Directory under /pst/factory/keys (device read-only after manufacture).
+    /// @param loaded Receives the number of keys accepted.
+    /// @return ok(), or the read error.
+    Error load_release_keys(IFileSystem& fs, const std::string& key_dir, size_t* loaded = nullptr)
+    {
+        if (loaded) *loaded = 0;
+        auto entries = fs.list_dir(key_dir);
+        if (!entries.ok()) return Error::none();
+        for (const auto& name : *entries)
+        {
+            if (name.size() <= 4 || name.compare(name.size() - 4, 4, ".pub") != 0) continue;
+            const std::string key_id = name.substr(0, name.size() - 4);
+            auto raw = fs.read(fs.join(key_dir, name));
+            if (!raw.ok()) return raw.error;
+            std::string key = *raw;
+            while (!key.empty() && (key.back() == '\n' || key.back() == '\r' || key.back() == ' ')) key.pop_back();
+            if (key.size() != 32)
+            {
+                auto dec = crypto::base64_decode(key);
+                if (dec.ok() && dec->size() == 32) key = *dec;
+            }
+            if (key.size() != 32) continue;
+            engine_.add_release_key(key_id, key);
+            if (loaded) ++*loaded;
+        }
+        return Error::none();
+    }
     /// @brief Hooks the table needs; provided by the wiring layer.
     /// @{
     /// @param f Enrollment-secret provider.
