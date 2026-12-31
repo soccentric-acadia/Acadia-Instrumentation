@@ -18,14 +18,13 @@ assert "CMakeLists.txt present" 'test -f CMakeLists.txt'
 check "cmake configure parses" "cmake ninja" \
   'cmake -GNinja -S . -B build/native >/dev/null'
 
-# The leaf Makefiles treat analysers as best-effort and exit 0 when they are
-# missing, which reports "clean" for a run that analysed nothing. Require the
-# tool so an absent analyser is BLOCKED instead.
-check "cppcheck static analysis" "cppcheck cmake ninja" 'make cppcheck'
+# Static analysis is the repo's own clang-tidy target (run-clang-tidy over
+# lib/, daemons/ and tools/), not a make cppcheck target this tree does not
+# have. Its failure is a real finding, never swallowed.
+check "clang-tidy static analysis" "cmake ninja clang-tidy" 'make tidy'
 
 check "clang-format clean" "clang-format" \
-  'find src -name "*.cc" -o -name "*.cpp" -o -name "*.h" 2>/dev/null \
-     | xargs -r clang-format --dry-run --Werror'
+  'make check-format'
 
 [ "$TIER" = "quick" ] && { report "$TIER"; exit $?; }
 
