@@ -597,3 +597,16 @@ TEST(LogStore, AgeRetentionUsesWallClockNotActiveMtime)
     EXPECT_GT(st.files_removed, 0u);
     EXPECT_EQ(store.files_for("app").size(), 1u); // only the active file remains
 }
+
+/// @brief A log message containing tabs/newlines does not break the stored
+/// record format: read_tail recovers the original text.
+TEST(LogStore, MessageWithTabsAndNewlinesRoundTrips)
+{
+    Fixture f;
+    ASSERT_TRUE(f.core.store().append("app", line(1, "INFO", "has\ttab and\nnewline")).ok());
+    auto tail = f.core.store().read_tail("app", 100);
+    ASSERT_TRUE(tail.ok());
+    ASSERT_FALSE(tail->empty());
+    EXPECT_EQ(tail->back().message, "has\ttab and\nnewline");
+    EXPECT_EQ(tail->back().level, "INFO");
+}

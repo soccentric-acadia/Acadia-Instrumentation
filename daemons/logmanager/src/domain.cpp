@@ -89,6 +89,63 @@ static std::string gzip_bytes(const std::string& in)
     return out;
 }
 
+/// @brief Escape record delimiters in a log message so a raw tab/newline in a
+/// log line cannot break the tab-separated record format on read_tail.
+/// @param in Raw message text.
+/// @return Escaped text (\n, \r, \\ escaped; tabs stay because the format
+///         itself uses tabs only up to the message column and read_tail takes
+///         the remainder verbatim).
+static std::string escape_message(const std::string& in)
+{
+    std::string out;
+    out.reserve(in.size());
+    for (char c : in)
+    {
+        if (c == '\n')
+            out += "\\n";
+        else if (c == '\r')
+            out += "\\r";
+        else
+            out += c;
+    }
+    return out;
+}
+
+/// @brief Reverse escape_message() so a tail reader sees the original text.
+/// @param in Escaped message.
+/// @return Unescaped text.
+static std::string unescape_message(const std::string& in)
+{
+    std::string out;
+    out.reserve(in.size());
+    for (size_t i = 0; i < in.size(); ++i)
+    {
+        if (in[i] == '\\' && i + 1 < in.size())
+        {
+            if (in[i + 1] == 'n')
+            {
+                out += '\n';
+                ++i;
+                continue;
+            }
+            if (in[i + 1] == 'r')
+            {
+                out += '\r';
+                ++i;
+                continue;
+            }
+            if (in[i + 1] == '\\')
+            {
+                out += '\\';
+                ++i;
+                continue;
+            }
+        }
+        out += in[i];
+    }
+    return out;
+}
+
 /// @brief Append one line, rotating the active file when oversized.
 /// @param source Source to append to.
 /// @param line Line to store.
@@ -102,7 +159,7 @@ Error LogStore::append(const std::string& source, const LogLine& line)
     std::string eff = runtime_levels_.count(source) ? runtime_levels_.at(source) : spec->level;
     if (level_index(line.level) < level_index(eff)) return Error::none();
 
-    std::string text = std::to_string(line.mono_ns) + "\t" + source + "\t" + line.level + "\t" + line.message + "\n";
+    std::string text = std::to_string(line.mono_ns) + "\t" + source + "\t" + line.level + "\t" + escape_message(line.message) + "\n";
     auto size = fs_.file_size(active_path(source));
     uint64_t cur = size.ok() ? *size : 0;
     if (cur + text.size() > spec->rotate_size_bytes && cur > 0)
@@ -314,7 +371,7 @@ Result<std::vector<LogLine>> LogStore::read_tail(const std::string& source, size
         }
         l.source = line.substr(t1 + 1, t2 - t1 - 1);
         l.level = line.substr(t2 + 1, t3 - t2 - 1);
-        l.message = line.substr(t3 + 1);
+        l.message = unescape_message(line.substr(t3 + 1));
         out.push_back(l);
     }
     if (out.size() > max_lines) out.erase(out.begin(), out.end() - long(max_lines));
