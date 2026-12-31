@@ -109,6 +109,20 @@ class IFileSystem
     {
         return a.empty() ? b : (a.back() == '/' ? a + b : a + "/" + b);
     }
+    /// @brief Set a file's permission bits (POSIX mode, e.g. 0600).
+    ///
+    /// Default is a no-op (in-memory backends have no mode bits); the native
+    /// backend applies it. Used so secret files (the WireGuard private key)
+    /// are not readable by other users.
+    /// @param path File to chmod.
+    /// @param mode POSIX permission bits.
+    /// @return ok(), or the I/O error.
+    virtual Error set_mode(const std::string& path, uint32_t mode)
+    {
+        (void)path;
+        (void)mode;
+        return Error::none();
+    }
 };
 
 /// @brief POSIX implementation; the temp+fsync+rename discipline lives in atomic_file.h.
@@ -167,6 +181,11 @@ class NativeFileSystem : public IFileSystem
     /// @param path Path to flush.
     /// @return ok(), or the underlying I/O error.
     Error fsync_path(const std::string& path) override;
+    /// @brief Set a file's POSIX permission bits.
+    /// @param path File to chmod.
+    /// @param mode Permission bits (e.g. 0600).
+    /// @return ok(), or the I/O error.
+    Error set_mode(const std::string& path, uint32_t mode) override;
 };
 
 /// @brief In-memory implementation with fault injectors (REQ §12: storage errors, corrupt reads, full disk, failed renames).

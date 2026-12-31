@@ -188,6 +188,12 @@ Result<DeviceIdentity> Provisioner::generate_and_enroll(bool rotation, const Enr
     // in istate's folder.
     Error e = pst_.write_protected("system/networkd/wg-private.key", priv_b64);
     if (!e.ok()) return Result<DeviceIdentity>::fail(e);
+    // The tunnel private key must not be readable by other users (0600). The
+    // atomic write creates it with the process umask; tighten it explicitly.
+    {
+        Error me = fs_.set_mode(pst_.path("system/networkd/wg-private.key"), 0600);
+        if (!me.ok()) return Result<DeviceIdentity>::fail(me);
+    }
     e = pst_.write_protected("system/istate/wg-public.key", pub_b64);
     if (!e.ok()) return Result<DeviceIdentity>::fail(e);
     e = pst_.write_protected("system/istate/hostname", identity_.hostname);

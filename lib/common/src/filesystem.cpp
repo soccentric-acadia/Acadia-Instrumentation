@@ -196,6 +196,12 @@ Error NativeFileSystem::fsync_path(const std::string& path)
     return Error::none();
 }
 
+Error NativeFileSystem::set_mode(const std::string& path, uint32_t mode)
+{
+    if (::chmod(path.c_str(), mode_t(mode)) != 0) return Error::make(Errc::Io, "chmod failed", path);
+    return Error::none();
+}
+
 // ---------------- SimulatedFileSystem ----------------
 
 /// @brief Internal helper deciding whether a key denotes a directory.
