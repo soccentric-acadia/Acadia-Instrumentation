@@ -217,6 +217,8 @@ void IstateCore::shutdown()
 {
     write_clean_shutdown_marker();
     orchestrator_.stop_all();
+    // A deliberate clean shutdown may disarm the hardware watchdog.
+    plat_.watchdog_disarm(true);
 }
 
 /// @brief Re-stamp spooled data when a time source acquires lock.

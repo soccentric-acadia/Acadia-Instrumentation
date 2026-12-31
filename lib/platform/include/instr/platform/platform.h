@@ -224,6 +224,15 @@ class IPlatform
     /// @brief Pet the hardware watchdog.
     /// @return ok(), or the device error.
     virtual Error watchdog_pet() = 0;
+    /// @brief Request the watchdog be disarmed when the platform closes.
+    ///
+    /// Only a deliberate clean shutdown should disarm the hardware watchdog
+    /// (magic close "V"); an abnormal exit leaves it armed so it can act.
+    /// @param disarm True to disarm on close.
+    virtual void watchdog_disarm(bool disarm)
+    {
+        (void)disarm;
+    }
 
     /// @brief True when a time source is currently disciplined.
     /// @return True when a source is disciplined.

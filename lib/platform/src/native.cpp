@@ -64,10 +64,14 @@ NativePlatform::~NativePlatform()
     if (kmsg_follow_fd_ >= 0) ::close(kmsg_follow_fd_);
     if (watchdog_fd_ >= 0)
     {
-        // Magic close: tell the kernel this was a deliberate stop, so a clean
-        // shutdown of istate does not trip the watchdog into a reboot.
-        ssize_t n = ::write(watchdog_fd_, "V", 1);
-        (void)n;
+        // Magic close only after a deliberate clean shutdown: it tells the
+        // kernel this was a stop, not a crash. An abnormal exit must leave the
+        // watchdog armed so it can still act.
+        if (watchdog_disarm_on_close_)
+        {
+            ssize_t n = ::write(watchdog_fd_, "V", 1);
+            (void)n;
+        }
         ::close(watchdog_fd_);
     }
 }
@@ -471,6 +475,11 @@ Error NativePlatform::watchdog_set_timeout_s(int seconds)
 }
 
 /// @brief Pet the hardware watchdog.
+void NativePlatform::watchdog_disarm(bool disarm)
+{
+    watchdog_disarm_on_close_ = disarm;
+}
+
 Error NativePlatform::watchdog_pet()
 {
     // Keep a persistent fd open for petting.

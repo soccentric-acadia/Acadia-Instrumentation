@@ -154,6 +154,9 @@ class NativePlatform : public IPlatform
     /// @brief Pet the hardware watchdog.
     /// @return ok(), or the device error.
     Error watchdog_pet() override;
+    /// @brief Request the watchdog be disarmed (magic close) on close. Only a clean shutdown should.
+    /// @param disarm True to disarm on close.
+    void watchdog_disarm(bool disarm) override;
     /// @brief True when a time source is currently disciplined.
     /// @return True when a source is disciplined.
     bool time_locked() override;
@@ -362,6 +365,7 @@ class NativePlatform : public IPlatform
     std::vector<std::string> applied_commands_; ///< Log of executed/intended network commands.
     std::string sysroot_; ///< File-access root ("/" on device).
     int watchdog_fd_ = -1; ///< Open watchdog device descriptor.
+    bool watchdog_disarm_on_close_ = false; ///< Set by watchdog_disarm() on a clean shutdown.
     bool watchdog_opened_ = false; ///< True once the watchdog has been configured.
 };
 
