@@ -32,6 +32,11 @@
     "snapshot_on_critical": {
       "type": "boolean",
       "description": "Bounded diagnostic capture when a CRITICAL alarm fires (\u00a77.6)."
+    },
+    "auto_clear_after_s": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Seconds without a re-raise before an auto_clear:auto alarm clears itself."
     }
   },
   "required": [

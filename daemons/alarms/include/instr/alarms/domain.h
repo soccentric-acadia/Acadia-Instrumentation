@@ -160,6 +160,18 @@ class AlarmManager
     /// @return Events emitted by the sweep.
     std::vector<AlarmStateEvent> escalation_sweep(uint64_t now_mono_ns);
 
+    /// @brief Sweep auto-clear alarms whose condition has stopped being re-asserted.
+    ///
+    /// An alarm whose catalog entry says `auto_clear: auto` is re-raised by its
+    /// owner each time the condition is observed; once it has not been raised
+    /// for @p stale_after_s, the condition is gone and the alarm clears itself
+    /// (emitting the same `clear` event as an explicit clear). Manual alarms
+    /// are never touched.
+    /// @param now_mono_ns Current monotonic time.
+    /// @param stale_after_s Seconds without a re-raise before auto-clear.
+    /// @return Events emitted by the sweep.
+    std::vector<AlarmStateEvent> auto_clear_sweep(uint64_t now_mono_ns, uint64_t stale_after_s);
+
     /// @brief Persist active alarms to state/alarms/active.db (survives restart).
     /// @return ok(), or the persistence error.
     Error save();

@@ -277,3 +277,27 @@ TEST(AlarmsCorrelation, X733CorrelatedNotificationsCarried)
     ASSERT_EQ(f.mgr.active()[0].correlated.size(), 1u);
     EXPECT_EQ(f.mgr.active()[0].correlated[0], 0x50510001u); // kernel fault correlated
 }
+/// @brief auto_clear:auto alarms clear once the owner stops re-asserting the
+/// condition; manual alarms never auto-clear.
+TEST(AlarmsAutoClear, AutoAlarmsClearWhenConditionStopsBeingAsserted)
+{
+    Fixture f;
+    // auto_clear: auto entry (tunnel down).
+    ASSERT_TRUE(f.mgr.raise(0x30220002u, "networkd", "down").ok());
+    // manual entry (hardware fail).
+    ASSERT_TRUE(f.mgr.raise(0x10410007u, "hardware", "failed").ok());
+
+    // Within the window: both stay active.
+    f.ts.mono += 100ull * 1'000'000'000ull;
+    EXPECT_TRUE(f.mgr.auto_clear_sweep(f.ts.mono, 300).empty());
+    EXPECT_EQ(f.mgr.active().size(), 2u);
+
+    // Past the window without a re-raise: only the auto alarm clears.
+    f.ts.mono += 250ull * 1'000'000'000ull;
+    auto evs = f.mgr.auto_clear_sweep(f.ts.mono, 300);
+    ASSERT_EQ(evs.size(), 1u);
+    EXPECT_EQ(evs[0].action, "clear");
+    EXPECT_EQ(evs[0].record.alarm_id, 0x30220002u);
+    ASSERT_EQ(f.mgr.active().size(), 1u);
+    EXPECT_EQ(f.mgr.active()[0].alarm_id, 0x10410007u); // manual still active
+}

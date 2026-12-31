@@ -101,6 +101,9 @@ int main(int argc, char** argv)
     // alarm left uncleared must be promoted whether or not anyone is asking.
     instr::PeriodicWorker escalation("alarms-escalation", core.config().escalation_sweep_interval_s, [&] {
         core.manager().escalation_sweep(ts.mono_ns());
+        // auto_clear:auto alarms clear themselves once the owner stops
+        // re-asserting the condition (REQ §7.6 auto-clear policy).
+        core.manager().auto_clear_sweep(ts.mono_ns(), core.config().auto_clear_after_s);
         core.manager().save();
     });
     core.set_config_listener([&](const instr::alarms::AlarmsCore::Config& c) { escalation.set_interval_s(c.enabled ? c.escalation_sweep_interval_s : 0.0); });

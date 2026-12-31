@@ -57,6 +57,7 @@ class AlarmsCore
         bool enabled = true; ///< Master switch.
         uint32_t escalation_default_promote_after_s = 3600; ///< Default escalation threshold.
         double escalation_sweep_interval_s = 30.0; ///< Sweep cadence.
+        uint64_t auto_clear_after_s = 300; ///< Auto-clear stale window for auto_clear:auto alarms.
         bool snapshot_on_critical = true; ///< Snapshot-on-fault switch.
     };
     /// @brief Current configuration.
@@ -74,6 +75,7 @@ class AlarmsCore
         c.enabled = doc.get_bool("enabled", true);
         c.escalation_default_promote_after_s = uint32_t(doc.get_int("escalation_default_promote_after_s", 3600));
         c.escalation_sweep_interval_s = doc.get_double("escalation_sweep_interval_s", 30.0);
+        c.auto_clear_after_s = uint64_t(doc.get_int("auto_clear_after_s", 300));
         c.snapshot_on_critical = doc.get_bool("snapshot_on_critical", true);
         if (c.escalation_sweep_interval_s <= 0) return Error::make(Errc::InvalidArgument, "escalation_sweep_interval_s must be > 0", "alarms config");
         cfg_ = c;

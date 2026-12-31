@@ -282,6 +282,41 @@ std::vector<AlarmStateEvent> AlarmManager::escalation_sweep(uint64_t now_mono_ns
     return out;
 }
 
+/// @brief Sweep auto-clear alarms whose condition has stopped being re-asserted.
+/// @param now_mono_ns Current monotonic time.
+/// @param stale_after_s Seconds without a re-raise before auto-clear.
+/// @return Events emitted by the sweep.
+std::vector<AlarmStateEvent> AlarmManager::auto_clear_sweep(uint64_t now_mono_ns, uint64_t stale_after_s)
+{
+    std::vector<AlarmStateEvent> out;
+    if (stale_after_s == 0) return out;
+    const uint64_t window_ns = stale_after_s * 1'000'000'000ull;
+    for (auto it = active_.begin(); it != active_.end();)
+    {
+        // Only catalog entries with auto_clear: auto are candidates.
+        bool auto_clear = false;
+        for (const auto& c : catalog_)
+            if (c.id == it->alarm_id)
+            {
+                auto_clear = (c.auto_clear == "auto");
+                break;
+            }
+        if (!auto_clear || now_mono_ns < it->last_seen.mono_ns || now_mono_ns - it->last_seen.mono_ns < window_ns)
+        {
+            ++it;
+            continue;
+        }
+        // The condition stopped being asserted: clear like an explicit clear.
+        AlarmStateEvent ev;
+        ev.action = "clear";
+        ev.record = *it;
+        it = active_.erase(it);
+        out.push_back(ev);
+        if (event_sink_) event_sink_(ev);
+    }
+    return out;
+}
+
 /// @brief Serialise the active table for persistence.
 /// @return The active table serialised for persistence.
 std::string AlarmManager::active_json() const
