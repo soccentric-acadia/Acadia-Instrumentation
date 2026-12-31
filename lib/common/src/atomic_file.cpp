@@ -68,13 +68,19 @@ Error AtomicFile::write_protected(IFileSystem& fs, const std::string& path, cons
     // Redundant copy per level (REQ §4/§6): the .bak copy holds the same new
     // content; if a crash interrupts the update cycle, the old .bak from the
     // previous completed write remains last-known-good.
+    //
+    // Both copies and both checksum sidecars are written atomically (temp +
+    // fsync + rename), and a copy's checksum is written before that copy is
+    // considered complete. The previous behaviour wrote the .bak with a plain
+    // non-atomic write and its checksum afterwards, so a crash in between
+    // left a partial/unsummed .bak that read_protected accepted as a legacy
+    // copy.
+    std::string sum = crypto::sha256(data).hex();
     Error e = write(fs, path, data);
     if (!e.ok()) return e;
-    e = fs.write(backup_path(path), data);
-    if (!e.ok()) return e;
-    // Checksum sidecars for both copies.
-    std::string sum = crypto::sha256(data).hex();
     e = write(fs, checksum_path(path), sum);
+    if (!e.ok()) return e;
+    e = write(fs, backup_path(path), data);
     if (!e.ok()) return e;
     return write(fs, backup_path(path) + ".checksum", sum);
 }

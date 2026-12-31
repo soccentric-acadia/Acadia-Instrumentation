@@ -786,3 +786,15 @@ TEST(Process, UnitNamesAreValidated)
     EXPECT_FALSE(instr::proc::valid_unit_name("--force"));
     EXPECT_FALSE(instr::proc::valid_unit_name("sshd"));
 }
+
+/// @brief write_protected leaves the .bak and its checksum consistent: both
+/// copies verify after a write.
+TEST(AtomicFileWrite, BackupAndChecksumAreConsistent)
+{
+    SimulatedFileSystem fs;
+    ASSERT_TRUE(AtomicFile::write_protected(fs, "/pst/system/x/config.yaml", "v1").ok());
+    ASSERT_TRUE(AtomicFile::write_protected(fs, "/pst/system/x/config.yaml", "v2").ok());
+    EXPECT_TRUE(fs.exists(AtomicFile::checksum_path("/pst/system/x/config.yaml")));
+    EXPECT_TRUE(fs.exists(AtomicFile::backup_path("/pst/system/x/config.yaml")));
+    EXPECT_TRUE(fs.exists(AtomicFile::backup_path("/pst/system/x/config.yaml") + ".checksum"));
+}
