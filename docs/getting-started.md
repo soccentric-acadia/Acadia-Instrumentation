@@ -28,4 +28,4 @@ make tidy
 
 ## Troubleshooting
 
-- The HQ session stays disabled unless `INSTR_HQ_TARGET` is set or the `hq.sock` bridge exists; the code notes that the `HqPeer` path has no HQ-side server.
+- The device's HQ egress is the Configuration process (the Acadia-HQ `AgentLink` agent), which subscribes to this hub's `ConfigurationApi.StreamDeviceData`. istate's legacy `HqPeer` session is disabled by default (set `INSTR_HQ_PEER=1` to enable it); `INSTR_HQ_TARGET` still overrides the target for that path.
