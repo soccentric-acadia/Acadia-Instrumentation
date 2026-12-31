@@ -550,3 +550,26 @@ TEST(Topology, SpokeControlReportsUnitFailure)
     EXPECT_FALSE(ack.ok()) << "a failed unit start must not report ok";
     EXPECT_FALSE(ack.message().empty());
 }
+
+/// @brief A system reset over the Configuration API requires confirmation;
+/// a factory reset still requires FACTORY-RESET.
+TEST(Topology, ResetRequiresConfirmation)
+{
+    Topology t;
+    auto channel = grpc::CreateCustomChannel(t.target("configuration"), grpc::InsecureChannelCredentials(), grpc::ChannelArguments());
+    auto stub = istate::ConfigurationApi::NewStub(channel);
+    grpc::ClientContext ctx;
+    istate::ResetRequest req;
+    req.set_factory(false);
+    req.set_actor("tester");
+    common::Ack ack;
+    ASSERT_TRUE(stub->Reset(&ctx, req, &ack).ok());
+    EXPECT_FALSE(ack.ok()) << "system reset without confirmation must be refused";
+    // With confirmation it succeeds.
+    grpc::ClientContext ctx2;
+    istate::ResetRequest req2 = req;
+    req2.set_confirmation("SYSTEM-RESET");
+    common::Ack ack2;
+    ASSERT_TRUE(stub->Reset(&ctx2, req2, &ack2).ok());
+    EXPECT_TRUE(ack2.ok()) << ack2.message();
+}

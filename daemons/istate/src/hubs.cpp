@@ -1104,6 +1104,14 @@ class ConfigurationApiImpl final : public istate::ConfigurationApi::Service
     /// @return gRPC status.
     grpc::Status Reset(grpc::ServerContext*, const istate::ResetRequest* req, common::Ack* reply) override
     {
+        if (!req->factory() && req->confirmation() != "SYSTEM-RESET")
+        {
+            // A system reset wipes system/ and state/: like the ctrl table, it
+            // requires an explicit confirmation rather than a bare RPC.
+            reply->set_ok(false);
+            reply->set_message("system reset requires confirmation SYSTEM-RESET");
+            return grpc::Status::OK;
+        }
         Result<bool> r = req->factory() ? core_.factory_reset(req->actor(), req->confirmation()) : core_.system_reset(req->actor());
         reply->set_ok(r.ok());
         if (!r.ok()) reply->set_message(r.error.str());
