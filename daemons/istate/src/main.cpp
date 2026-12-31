@@ -39,6 +39,7 @@
 #include "instr/istate/hubs.h"
 #include "instr/platform/descriptors.h"
 #include "instr/platform/factory.h"
+#include "instr/common/config_sink.h"
 #include "instr/common/filesystem.h"
 #include <grpcpp/grpcpp.h>
 
@@ -117,6 +118,24 @@ int main(int argc, char** argv)
 
     auto defaults = load_defaults(fs, root + "/usr/share/instrumentation/defaults");
     core.set_default_provider([defaults] { return defaults; });
+    // Per-daemon JSON Schemas for config validation at write time (§9). The
+    // schemas ship in the image; without registering them ConfigService::set()
+    // accepted every document unvalidated and bad pushes only surfaced later in
+    // a spoke's ConfigSink (or not at all).
+    {
+        size_t registered = 0;
+        for (const char* daemon : {"istate", "networkd", "monitord", "hardware", "faults", "alarms", "logmanager", "telemetry", "ota", "backup"})
+        {
+            auto schema = instr::load_daemon_schema(fs, root, daemon);
+            if (schema.ok())
+            {
+                core.config_service().set_schema(daemon, *schema);
+                ++registered;
+            }
+            else { log.warning("istate", std::string("config schema for ") + daemon + " not installed: " + schema.error.str() + " — that daemon's writes will be unvalidated"); }
+        }
+        log.info("istate", "registered " + std::to_string(registered) + " config schema(s)");
+    }
     // Trusted HQ config-signing public keys (§9). The image provisions them
     // read-only under /pst/factory/keys (never written by istate after
     // manufacture); without them a push falls back to the enrollment-secret
