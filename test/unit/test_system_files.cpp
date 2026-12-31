@@ -234,3 +234,14 @@ TEST(SystemFiles, MutatingUnitsEnablePlatformApply)
     // Read-only/observation-only daemons do not need it.
     for (const char* d : {"faults", "alarms", "telemetry", "backup", "logmanager"}) EXPECT_EQ(unit(d).find("INSTR_APPLY_NETWORK"), std::string::npos) << d << " should stay dry-run";
 }
+
+/// @brief The build installs the daemons under their instr-<name> unit names
+/// and the system files, so an image can be assembled from this repo.
+TEST(SystemFiles, InstallRulesCoverDaemonsAndSystemFiles)
+{
+    const std::string cm = slurp(std::string(REPO_ROOT) + "/CMakeLists.txt");
+    EXPECT_NE(cm.find("RENAME \"instr-${daemon}\""), std::string::npos);
+    EXPECT_NE(cm.find("DESTINATION \"lib/systemd/system\""), std::string::npos);
+    EXPECT_NE(cm.find("DESTINATION \"lib/sysusers.d\""), std::string::npos);
+    EXPECT_NE(cm.find("DESTINATION \"lib/udev/rules.d\""), std::string::npos);
+}

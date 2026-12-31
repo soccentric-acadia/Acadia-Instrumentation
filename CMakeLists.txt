@@ -264,6 +264,33 @@ install(FILES
   "${CMAKE_CURRENT_BINARY_DIR}/instrumentationConfigVersion.cmake"
   DESTINATION "${CMAKE_INSTALL_LIBDIR}/cmake/instrumentation")
 
+# ---- device install rules (§13: the image ships everything the device needs) ----
+#
+# Daemons install under their systemd unit names (instr-<daemon>, what the
+# ExecStart lines and the orchestrator request), the _ctrl tools beside them,
+# and the system files (units, sysusers, tmpfiles, udev, polkit, defaults,
+# schemas, descriptors, catalog) where the daemons look for them.
+foreach(daemon istate networkd monitord hardware faults alarms logmanager telemetry ota backup)
+  install(PROGRAMS "$<TARGET_FILE:${daemon}>" DESTINATION "${CMAKE_INSTALL_BINDIR}" RENAME "instr-${daemon}")
+endforeach()
+install(PROGRAMS "$<TARGET_FILE:instr-istate-watchdog>" DESTINATION "${CMAKE_INSTALL_BINDIR}")
+install(PROGRAMS "$<TARGET_FILE:instr-rt-test>" DESTINATION "${CMAKE_INSTALL_BINDIR}")
+
+foreach(tool istate_ctrl network_ctrl monitor_ctrl hardware_ctrl fault_ctrl alarm_ctrl log_ctrl telemetry_ctrl ota_ctrl backup_ctrl)
+  install(PROGRAMS "$<TARGET_FILE:${tool}>" DESTINATION "${CMAKE_INSTALL_BINDIR}")
+endforeach()
+
+install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/system/systemd/" DESTINATION "lib/systemd/system" FILES_MATCHING PATTERN "*.service")
+install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/system/systemd/webconfigd.service.d/" DESTINATION "lib/systemd/system/webconfigd.service.d" FILES_MATCHING PATTERN "*.conf")
+install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/system/sysusers.d/instrumentation.conf" DESTINATION "lib/sysusers.d")
+install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/system/tmpfiles.d/instrumentation.conf" DESTINATION "lib/tmpfiles.d")
+install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/system/udev/70-instrumentation.rules" DESTINATION "lib/udev/rules.d")
+install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/system/polkit/60-instrumentation.rules" DESTINATION "${CMAKE_INSTALL_DATADIR}/polkit-1/rules.d")
+install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/system/defaults/" DESTINATION "${CMAKE_INSTALL_DATADIR}/instrumentation/defaults")
+install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/schemas/" DESTINATION "${CMAKE_INSTALL_DATADIR}/instrumentation/schemas" FILES_MATCHING PATTERN "*.json")
+install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/catalog/" DESTINATION "${CMAKE_INSTALL_DATADIR}/instrumentation/catalog" FILES_MATCHING PATTERN "*.yaml")
+install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/descriptors/" DESTINATION "${CMAKE_INSTALL_SYSCONFDIR}/instrumentation" FILES_MATCHING PATTERN "*.yaml")
+
 # ---- tests (§12) ----
 # Gated on BUILD_TESTING so a consumer that explicitly opts out (the Yocto
 # recipe passes -DBUILD_TESTING=OFF: the daemons under test cannot be exercised
