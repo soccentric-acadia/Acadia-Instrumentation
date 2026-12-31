@@ -162,3 +162,24 @@ TEST(Provisioning, RetryEnrollmentReusesKeyAndSucceeds)
     ASSERT_TRUE(peer.ok());
     EXPECT_NE(peer->find("hq.example:51820"), std::string::npos);
 }
+
+/// @brief A serial with unsafe characters yields a valid, disambiguated hostname.
+TEST(Provisioning, HostnameIsSanitisedAndDisambiguated)
+{
+    platform::FactoryIdentity a;
+    a.serial = "SN:00 12/34";
+    a.hostname_base = "arch";
+    platform::FactoryIdentity b = a;
+    b.serial = "SN_00_12_34";
+    auto ha = Provisioner::derive_hostname(a);
+    auto hb = Provisioner::derive_hostname(b);
+    for (char c : ha) EXPECT_TRUE(std::isalnum(static_cast<unsigned char>(c)) || c == '-') << ha;
+    // Raw serials that sanitise to the same tail still get distinct hostnames.
+    EXPECT_NE(ha, hb);
+    // Empty serial falls back to a stable hash-derived label.
+    platform::FactoryIdentity e;
+    e.hostname_base = "arch";
+    auto he = Provisioner::derive_hostname(e);
+    EXPECT_FALSE(he.empty());
+    EXPECT_EQ(he, Provisioner::derive_hostname(e));
+}

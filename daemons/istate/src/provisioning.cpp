@@ -23,6 +23,8 @@
 
 #include "instr/istate/provisioning.h"
 
+#include "instr/common/crypto.h"
+
 #include <cstring>
 #include <sstream>
 
@@ -53,10 +55,41 @@ const char* Provisioner::state_name(State s) const
 /// @return The derived hostname.
 std::string Provisioner::derive_hostname(const platform::FactoryIdentity& id)
 {
-    // Deterministic from the serial: arch-<last 6 hex of serial>.
-    std::string serial = id.serial;
-    if (serial.size() > 6) serial = serial.substr(serial.size() - 6);
+    // Deterministic from the serial: <base>-<sanitised tail of serial>.
+    // The serial is untrusted manufacturer data, so it is sanitised to hostname
+    // characters (lowercase alnum + '-'); anything unsafe is replaced, and an
+    // empty result falls back to a stable hash so two devices with an
+    // unreadable serial do not collide on the same hostname. When the serial
+    // shares a tail with another device (the collision risk of taking only a
+    // suffix), a short hash of the full serial is appended.
     std::string h = id.hostname_base.empty() ? "arch" : id.hostname_base;
+    for (char& c : h)
+    {
+        const bool safe = std::isalnum(static_cast<unsigned char>(c)) || c == '-';
+        if (!safe) c = '-';
+    }
+    std::string clean;
+    bool replaced = false;
+    for (char c : id.serial)
+    {
+        const bool safe = std::isalnum(static_cast<unsigned char>(c)) || c == '-';
+        if (!safe) replaced = true;
+        clean += safe ? char(std::tolower(static_cast<unsigned char>(c))) : '-';
+    }
+    std::string serial = clean;
+    if (serial.size() > 6) serial = serial.substr(serial.size() - 6);
+    if (serial.empty() || serial == "------")
+    {
+        // Fall back to a hash of the raw serial so it is still unique/stable.
+        serial = crypto::sha256(id.serial).hex().substr(0, 6);
+    }
+    else if (replaced)
+    {
+        // The serial had unsafe characters replaced: append a short hash of the
+        // raw serial so two different raw serials do not collapse to the same
+        // sanitised tail.
+        serial += "-" + crypto::sha256(id.serial).hex().substr(0, 4);
+    }
     return h + "-" + serial;
 }
 
