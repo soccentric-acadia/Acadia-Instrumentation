@@ -154,8 +154,11 @@ TunnelGuard::Result TunnelGuard::guarded_change(const NetworkPlan& previous, con
         // Re-apply the previous plan so the device keeps its working config.
         Error pe = apply(previous);
         r.reverted = pe.ok();
+        if (!pe.ok()) r.detail += "; revert also failed: " + pe.str();
         return r;
     }
+    // The new plan was applied; reverted=true records that it was then rolled
+    // back because HQ was unreachable.
     r.applied = true;
     double deadline = clock_s() + timeout_s;
     // Probe HQ reachability: immediately and until the deadline.
@@ -166,6 +169,7 @@ TunnelGuard::Result TunnelGuard::guarded_change(const NetworkPlan& previous, con
             Error pe = apply(previous);
             r.reverted = pe.ok();
             r.detail = "HQ unreachable within " + std::to_string(timeout_s) + "s; change auto-reverted to the previous plan";
+            if (!pe.ok()) r.detail += "; revert also failed: " + pe.str();
             return r;
         }
         struct timespec ts

@@ -263,6 +263,9 @@ Error NetworkdCore::apply_config(const ConfigDocument& doc)
     ssh_.set_max_ttl_s(c.remote_ssh_max_ttl_s);
     if (on_config_) on_config_(cfg_);
     if (res.reverted) return Error::make(Errc::Unavailable, "configuration reverted: it made HQ unreachable (" + res.detail + ")", "networkd config");
+    // Neither applied nor reverted: the apply failed and the previous plan
+    // could not be restored — a bad push must not report success (§7.2).
+    if (!res.applied) return Error::make(Errc::Io, "configuration apply failed: " + res.detail, "networkd config");
     return Error::none();
 }
 
