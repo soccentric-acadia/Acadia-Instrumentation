@@ -533,3 +533,20 @@ TEST(Topology, SilentSpokeIsReadyWhileChannelOpenAndStoppedWhenItCloses)
         8000))
         << "a closed channel left the spoke Ready";
 }
+
+/// @brief SpokeControl surfaces a failed unit operation instead of ok=true.
+TEST(Topology, SpokeControlReportsUnitFailure)
+{
+    Topology t;
+    auto channel2 = grpc::CreateCustomChannel(t.target("configuration"), grpc::InsecureChannelCredentials(), grpc::ChannelArguments());
+    auto stub = istate::ConfigurationApi::NewStub(channel2);
+    t.plat.fail_unit_start(true);
+    grpc::ClientContext ctx;
+    istate::SpokeControlRequest req;
+    req.set_daemon("monitord");
+    req.set_action("start");
+    common::Ack ack;
+    ASSERT_TRUE(stub->SpokeControl(&ctx, req, &ack).ok());
+    EXPECT_FALSE(ack.ok()) << "a failed unit start must not report ok";
+    EXPECT_FALSE(ack.message().empty());
+}
