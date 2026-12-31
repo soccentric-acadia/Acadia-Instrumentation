@@ -44,8 +44,10 @@ Result<bool> BudgetManager::reserve(const std::string& consumer, uint64_t bytes)
 {
     auto it = budgets_.find(consumer);
     if (it == budgets_.end()) return Result<bool>::good(true); // no budget configured
-    uint64_t used = usage(consumer);
-    if (used + bytes > it->second.limit_bytes) return Result<bool>::fail(Errc::BudgetExceeded, "budget exceeded for " + consumer + ": " + std::to_string(used + bytes) + " > " + std::to_string(it->second.limit_bytes), "BudgetManager::reserve");
+    const uint64_t used = usage(consumer);
+    const uint64_t committed = used + reserved_[consumer] + bytes;
+    if (committed > it->second.limit_bytes) return Result<bool>::fail(Errc::BudgetExceeded, "budget exceeded for " + consumer + ": " + std::to_string(committed) + " > " + std::to_string(it->second.limit_bytes), "BudgetManager::reserve");
+    reserved_[consumer] += bytes;
     return Result<bool>::good(true);
 }
 

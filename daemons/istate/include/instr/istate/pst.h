@@ -86,16 +86,30 @@ class BudgetManager
         budgets_[consumer] = Budget{consumer, limit_bytes};
     }
     /// @brief Reserve bytes for a consumer; fails loudly when over budget.
+    ///
+    /// The reservation is counted (usage + outstanding reservations + bytes)
+    /// until record_usage() or release() settles it, so two concurrent
+    /// producers cannot both pass the check on stale usage.
     /// @param consumer Consumer reserving space.
     /// @param bytes Bytes to reserve.
     /// @return True when allowed, or an error when over budget.
     Result<bool> reserve(const std::string& consumer, uint64_t bytes);
-    /// @brief Record a consumer's current usage (registered by the components themselves).
+    /// @brief Settle an outstanding reservation without recording usage (e.g. write failed).
+    /// @param consumer Consumer that reserved the bytes.
+    /// @param bytes Bytes to release.
+    void release(const std::string& consumer, uint64_t bytes)
+    {
+        auto it = reserved_.find(consumer);
+        if (it == reserved_.end()) return;
+        it->second = it->second > bytes ? it->second - bytes : 0;
+    }
+    /// @brief Record a consumer's current usage; clears outstanding reservations for it.
     /// @param consumer Consumer recording usage.
     /// @param bytes Current usage in bytes.
     void record_usage(const std::string& consumer, uint64_t bytes)
     {
         usage_[consumer] = bytes;
+        reserved_[consumer] = 0;
     }
     /// @brief A consumer's recorded usage (0 when unregistered).
     /// @param consumer Consumer to query.
@@ -126,6 +140,7 @@ class BudgetManager
     std::string root_;                       ///< /pst root.
     std::map<std::string, Budget> budgets_;   ///< Configured budgets.
     std::map<std::string, uint64_t> usage_;   ///< Recorded usage per consumer.
+    std::map<std::string, uint64_t> reserved_;   ///< Outstanding reservations per consumer.
 };
 
 /// @brief The /pst store: sole reader and writer of device-persistent state (R4).

@@ -194,7 +194,11 @@ Result<bool> NorthboundSpool::enqueue(SpoolPriority prio, const std::string& pay
     }
     int dropped = 0;
     Error e = spool_.append(prio, payload, mono_ns, &dropped);
-    if (!e.ok()) return Result<bool>::fail(e);
+    if (!e.ok())
+    {
+        if (budgets_) budgets_->release("spool", payload.size());
+        return Result<bool>::fail(e);
+    }
     if (budgets_) budgets_->record_usage("spool", spool_.bytes());
     return Result<bool>::good(true);
 }

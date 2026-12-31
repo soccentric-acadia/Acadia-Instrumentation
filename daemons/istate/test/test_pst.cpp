@@ -179,6 +179,23 @@ TEST(BudgetManager, EnforcesWithAlarmBeforeLimit)
     EXPECT_FALSE(f.budgets.reserve("logs", 100).ok()); // hard enforcement
 }
 
+/// @brief Outstanding reservations count against the budget until settled.
+TEST(BudgetManager, ReservationsCountUntilSettled)
+{
+    PstFixture f;
+    f.budgets.set_budget("spool", 1000);
+    ASSERT_TRUE(f.budgets.reserve("spool", 600).ok());
+    // A second concurrent producer cannot also reserve past the limit.
+    EXPECT_FALSE(f.budgets.reserve("spool", 600).ok());
+    // Releasing the reservation frees the headroom.
+    f.budgets.release("spool", 600);
+    EXPECT_TRUE(f.budgets.reserve("spool", 600).ok());
+    // Recording usage settles the reservation.
+    f.budgets.record_usage("spool", 100);
+    EXPECT_TRUE(f.budgets.reserve("spool", 900).ok());
+    EXPECT_FALSE(f.budgets.reserve("spool", 1).ok());
+}
+
 // §6/§7.9: migration must actually run on the first boot after an update.
 // PstStore::migrate existed and was correct, but nothing called it from the
 // boot path, so a release that added keys left devices running without them.
