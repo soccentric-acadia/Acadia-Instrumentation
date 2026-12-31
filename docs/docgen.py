@@ -6,7 +6,8 @@ import os, re, sys, glob
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PROTO = os.path.join(ROOT, "proto")
 SCHEMAS = os.path.join(ROOT, "schemas")
-OUT = os.path.join(ROOT, "docs", "interface.md")
+import sys as _sys
+OUT = _sys.argv[1] if len(_sys.argv) > 1 else os.path.join(ROOT, "docs", "interface.md")
 
 def parse_proto(path):
     name = os.path.basename(path)[:-6]
@@ -58,6 +59,7 @@ def main():
     out.append("Each daemon: gRPC over `/run/instrumentation/<daemon>.sock` (0660, instr:<daemon>);")
     out.append("raw-UDS ctrl over `/run/instrumentation/<daemon>-ctrl.sock` (0600, root-only);")
     out.append("one command table drives both surfaces (REQ §3.2).")
+    os.makedirs(os.path.dirname(OUT) or ".", exist_ok=True)
     open(OUT, "w").write("\n".join(out) + "\n")
     print(f"generated {OUT}")
 
