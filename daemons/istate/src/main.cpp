@@ -203,10 +203,18 @@ int main(int argc, char** argv)
     // /run/instrumentation/hq.sock bridge socket wins if present. Without an
     // enrolled endpoint the session is not started and the spool retains
     // until one is provisioned (R10).
+    //
+    // The HqPeer wire has no HQ-side server (Acadia-HQ serves only AgentLink,
+    // and the Configuration process is the device's HQ agent, subscribing to
+    // this hub's ConfigurationApi.StreamDeviceData). Dialing HqPeer by default
+    // would connect to a service that does not exist, so it is opt-in via
+    // INSTR_HQ_PEER=1 for experiments only.
     std::string hq_target = instr::istate::hq_target_from_tunnel(core);
     if (const char* env = ::getenv("INSTR_HQ_TARGET")) hq_target = env;
-    const bool hq_transport_provisioned = !hq_target.empty();
-    if (!hq_transport_provisioned) { log.warning(args.name, "HQ transport not provisioned (no enrolled tunnel endpoint, no INSTR_HQ_TARGET, no " + run_dir + "/hq.sock) — northbound session disabled; enroll the device or provision a bridge target to enable it"); }
+    const bool hq_peer_opt_in = ::getenv("INSTR_HQ_PEER") && std::string(::getenv("INSTR_HQ_PEER")) == "1";
+    const bool hq_transport_provisioned = hq_peer_opt_in && !hq_target.empty();
+    if (!hq_peer_opt_in) { log.info(args.name, "HQ egress is the Configuration process (AgentLink); istate HqPeer disabled (set INSTR_HQ_PEER=1 to enable the legacy HqPeer session)"); }
+    else if (!hq_transport_provisioned) { log.warning(args.name, "HQ transport not provisioned (no enrolled tunnel endpoint, no INSTR_HQ_TARGET, no " + run_dir + "/hq.sock) — northbound session disabled; enroll the device or provision a bridge target to enable it"); }
     instr::istate::HqClient hq(core, log, hq_target);
     if (hq_transport_provisioned) hq.start();
     instr::sd_notify_ready();
