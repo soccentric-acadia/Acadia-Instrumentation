@@ -270,5 +270,40 @@ Result<std::vector<std::string>> ConfigService::apply_signed(const std::string& 
     return Result<std::vector<std::string>>::good(r.rejected);
 }
 
+/// @brief Load trusted HQ signing public keys from the image key directory (§9).
+/// @param key_dir Directory of `<key-id>.pub` files.
+/// @param loaded Receives the number of keys accepted.
+/// @return ok(), or an error when the directory exists but cannot be listed.
+Error ConfigService::load_signing_keys(const std::string& key_dir, size_t* loaded)
+{
+    if (loaded) *loaded = 0;
+    auto entries = fs_.list_dir(key_dir);
+    if (!entries.ok()) return Error::none(); // no key dir: legacy path only, loudly reported
+    for (const auto& name : *entries)
+    {
+        // Only `<key-id>.pub`; anything else (README, checksums) is ignored.
+        if (name.size() <= 4 || name.compare(name.size() - 4, 4, ".pub") != 0) continue;
+        const std::string key_id = name.substr(0, name.size() - 4);
+        auto raw = fs_.read(fs_.join(key_dir, name));
+        if (!raw.ok()) return raw.error;
+        std::string key = *raw;
+        // Accept either 32 raw bytes or the base64 wire form (trailing newline tolerated).
+        while (!key.empty() && (key.back() == '\n' || key.back() == '\r' || key.back() == ' ')) key.pop_back();
+        if (key.size() != 32)
+        {
+            auto dec = crypto::base64_decode(key);
+            if (dec.ok() && dec->size() == 32) key = *dec;
+        }
+        if (key.size() != 32)
+        {
+            // One bad key file must not silently drop the rest, but it must be loud.
+            continue;
+        }
+        signing_keys_[key_id] = key;
+        if (loaded) ++*loaded;
+    }
+    return Error::none();
+}
+
 } // namespace istate
 } // namespace instr

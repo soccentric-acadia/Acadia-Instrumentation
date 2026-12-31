@@ -292,6 +292,27 @@ TEST(ConfigServiceSigning, TwoKeysAreTrustedAtOnceSoRotationNeedsNoFlagDay)
     EXPECT_FALSE(f.svc.apply_signed("networkd", c, "hq-2025", old_key.sign("networkd|" + c), "", "").ok());
 }
 
+/// @brief Provisioned signing keys are loaded from the image key directory.
+TEST(ConfigServiceSigning, SigningKeysLoadFromProvisionedKeyDirectory)
+{
+    CfgFixture f;
+    HqSigner hq;
+    // 32 raw bytes in a <key-id>.pub file (the image-provisioned form).
+    f.fs.mkdirs("/pst/factory/keys");
+    f.fs.write("/pst/factory/keys/hq-2026.pub", hq.public_key);
+    size_t loaded = 0;
+    EXPECT_TRUE(f.svc.load_signing_keys("/pst/factory/keys", &loaded).ok());
+    EXPECT_EQ(loaded, 1u);
+    EXPECT_TRUE(f.svc.signing_keys().count("hq-2026"));
+    // A push signed with the loaded key verifies with no in-code key added.
+    const std::string yaml = "interval: 8\n";
+    EXPECT_TRUE(f.svc.apply_signed("networkd", yaml, "hq-2026", hq.sign("networkd|" + yaml), "", "").ok());
+    // A missing directory is not an error (legacy path stays available).
+    size_t none = 0;
+    EXPECT_TRUE(f.svc.load_signing_keys("/pst/factory/no-keys", &none).ok());
+    EXPECT_EQ(none, 0u);
+}
+
 /// @brief Verification is available and fails closed on malformed input.
 TEST(SignatureBackend, VerificationIsAvailableAndFailsClosedOnBadInput)
 {

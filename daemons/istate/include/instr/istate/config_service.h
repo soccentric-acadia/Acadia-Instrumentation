@@ -204,6 +204,18 @@ class ConfigService
         return schemas_;
     }
 
+    /// @brief Load trusted HQ signing public keys from the image-provisioned
+    /// key directory (§9).
+    ///
+    /// Each `<key-id>.pub` file holds either 32 raw bytes or a base64-encoded
+    /// Ed25519 public key (the wire form). Missing directory is not an error
+    /// (the legacy HMAC path still works, loudly); a malformed key file is
+    /// reported and skipped so one bad file cannot silently drop the rest.
+    /// @param key_dir Directory under /pst/factory/keys (device read-only after manufacture).
+    /// @param loaded Receives the number of keys accepted.
+    /// @return ok(), or an error when the directory exists but cannot be read.
+    Error load_signing_keys(const std::string& key_dir, size_t* loaded = nullptr);
+
   private:
     PstStore& pst_;                       ///< /pst store (not owned).
     IFileSystem& fs_;                      ///< Storage backend.

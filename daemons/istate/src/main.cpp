@@ -117,6 +117,24 @@ int main(int argc, char** argv)
 
     auto defaults = load_defaults(fs, root + "/usr/share/instrumentation/defaults");
     core.set_default_provider([defaults] { return defaults; });
+    // Trusted HQ config-signing public keys (§9). The image provisions them
+    // read-only under /pst/factory/keys (never written by istate after
+    // manufacture); without them a push falls back to the enrollment-secret
+    // HMAC, which is weaker and is reported when used.
+    {
+        size_t loaded = 0;
+        instr::Error ke = core.config_service().load_signing_keys(root + "/pst/factory/keys", &loaded);
+        if (!ke.ok())
+            log.warning("istate", "HQ signing keys unreadable: " + ke.str());
+        else if (loaded == 0)
+            log.warning("istate", "no HQ config-signing public keys provisioned under /pst/factory/keys — signed pushes will fall back to the shared-secret path");
+        else
+            log.info("istate", "loaded " + std::to_string(loaded) + " HQ config-signing public key(s)");
+        // The enrollment secret (legacy HMAC path) comes from the factory
+        // identity, the same secret the device uses to sign enrollment.
+        auto fid = plat.read_factory_identity();
+        if (fid.ok() && !fid->identity_secret.empty()) core.set_enrollment_secret(fid->identity_secret);
+    }
     // Capability manifest (§5.1): the board's descriptor is the source of
     // truth for what this target has, so istate reports honestly instead of
     // accepting a call it cannot serve.
