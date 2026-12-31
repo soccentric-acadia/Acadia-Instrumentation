@@ -393,3 +393,16 @@ TEST(OtaPipeline, MalformedManifestVersionIsRefused)
     EXPECT_FALSE(e.ok());
     EXPECT_EQ(e.code, Errc::InvalidArgument);
 }
+
+/// @brief receive_chunk refuses an artifact larger than max_artifact_bytes.
+TEST(OtaPipeline, ChunkPastMaxArtifactBytesIsRefused)
+{
+    Fixture f;
+    OtaConfig c = f.eng->config();
+    c.max_artifact_bytes = 8;
+    f.eng->set_config(c);
+    EXPECT_TRUE(f.eng->receive_chunk("12345", 0).ok());
+    auto r = f.eng->receive_chunk("67890", 5);
+    EXPECT_FALSE(r.ok());
+    EXPECT_EQ(r.error.code, Errc::BudgetExceeded);
+}
