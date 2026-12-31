@@ -198,24 +198,21 @@ TEST(Descriptors, AcadiaProductionCapabilityContractRejectsUnsupportedBoardAndRe
     })");
     ASSERT_TRUE(schema.ok());
 
-    auto supported = load_capability_manifest(
-        "board: rpi-5\nhardware_matrix_version: \"1.0.0\"\n"
-        "hardware_board_revision: rpi5-cm5-bom-rev-c\ncapabilities: [watchdog]\n",
-        *schema, "capabilities-rpi-5.yaml");
+    auto supported = load_capability_manifest("board: rpi-5\nhardware_matrix_version: \"1.0.0\"\n"
+                                              "hardware_board_revision: rpi5-cm5-bom-rev-c\ncapabilities: [watchdog]\n",
+                                              *schema, "capabilities-rpi-5.yaml");
     EXPECT_TRUE(supported.ok());
     EXPECT_EQ(supported->hardware_matrix_version, "1.0.0");
     EXPECT_EQ(supported->hardware_board_revision, "rpi5-cm5-bom-rev-c");
 
-    auto unsupported_board = load_capability_manifest(
-        "board: rpi-4b\nhardware_matrix_version: \"1.0.0\"\n"
-        "hardware_board_revision: rpi5-cm5-bom-rev-c\ncapabilities: [watchdog]\n",
-        *schema, "capabilities-rpi-4b.yaml");
+    auto unsupported_board = load_capability_manifest("board: rpi-4b\nhardware_matrix_version: \"1.0.0\"\n"
+                                                      "hardware_board_revision: rpi5-cm5-bom-rev-c\ncapabilities: [watchdog]\n",
+                                                      *schema, "capabilities-rpi-4b.yaml");
     EXPECT_FALSE(unsupported_board.ok());
 
-    auto unsupported_revision = load_capability_manifest(
-        "board: cm5\nhardware_matrix_version: \"1.0.0\"\n"
-        "hardware_board_revision: rpi5-cm5-bom-rev-b\ncapabilities: [watchdog]\n",
-        *schema, "capabilities-cm5.yaml");
+    auto unsupported_revision = load_capability_manifest("board: cm5\nhardware_matrix_version: \"1.0.0\"\n"
+                                                         "hardware_board_revision: rpi5-cm5-bom-rev-b\ncapabilities: [watchdog]\n",
+                                                         *schema, "capabilities-cm5.yaml");
     EXPECT_FALSE(unsupported_revision.ok());
 }
 
@@ -506,4 +503,17 @@ TEST(NativePlatform, FactoryIdentityParsesYamlNotSubstrings)
         y << "serial: [unterminated\n";
     }
     EXPECT_FALSE(plat.read_factory_identity().ok());
+}
+
+/// @brief A time-policy push writes the rendered daemon configs and restarts
+/// the time daemons (R8: istate owns the policy, networkd applies it).
+TEST(NativeNetworkApply, TimePolicyWritesConfigsAndRestartsDaemons)
+{
+    platform::NativePlatform plat("/nonexistent-sysroot");
+    ASSERT_TRUE(plat.apply_network_plan(R"({"kind":"time_policy","chrony_conf":"server ntp.example iburst\n","ptp4l_args":"-f /etc/instrumentation/ptp4l.conf -d 0","phc2sys_args":"-a -r","gpsd_args":"-n -S /var/run/gpsd.sock"})").ok());
+    const std::string cmds = joined_commands(plat);
+    EXPECT_NE(cmds.find("write /etc/chrony/chrony.conf"), std::string::npos) << cmds;
+    EXPECT_NE(cmds.find("systemctl restart chrony"), std::string::npos) << cmds;
+    EXPECT_NE(cmds.find("write /etc/instrumentation/ptp4l.args"), std::string::npos) << cmds;
+    EXPECT_NE(cmds.find("systemctl restart ptp4l"), std::string::npos) << cmds;
 }

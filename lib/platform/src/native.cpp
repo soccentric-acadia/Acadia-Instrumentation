@@ -1350,6 +1350,33 @@ Error NativePlatform::apply_network_plan(const std::string& plan_json)
     // ---- inbound SSH: off unless a window is open (§7.2, §10) ----
     if (const JValue* ssh = p.find("ssh_enabled")) { attempt(run_cmd(ssh->as_bool() ? "systemctl start sshd" : "systemctl stop sshd")); }
 
+    // ---- time daemons (R8: istate owns the policy, networkd applies it) ----
+    // The rendered chrony.conf / ptp4l / phc2sys / gpsd settings are written and
+    // the daemons restarted so a policy push actually takes effect.
+    if (p.find("kind") && p.find("kind")->as_string() == "time_policy")
+    {
+        if (const JValue* conf = p.find("chrony_conf"))
+        {
+            attempt(write_conf("/etc/chrony/chrony.conf", conf->as_string()));
+            attempt(run_cmd("systemctl restart chrony"));
+        }
+        if (const JValue* args = p.find("ptp4l_args"))
+        {
+            attempt(write_conf("/etc/instrumentation/ptp4l.args", args->as_string() + "\n"));
+            attempt(run_cmd("systemctl restart ptp4l"));
+        }
+        if (const JValue* args = p.find("phc2sys_args"))
+        {
+            attempt(write_conf("/etc/instrumentation/phc2sys.args", args->as_string() + "\n"));
+            attempt(run_cmd("systemctl restart phc2sys"));
+        }
+        if (const JValue* args = p.find("gpsd_args"))
+        {
+            attempt(write_conf("/etc/instrumentation/gpsd.args", args->as_string() + "\n"));
+            attempt(run_cmd("systemctl restart gpsd"));
+        }
+    }
+
     if (!failures.empty())
     {
         std::string msg = std::to_string(failures.size()) + " plan step(s) failed: " + failures.front();
