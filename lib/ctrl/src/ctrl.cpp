@@ -23,6 +23,7 @@
 
 #include "instr/ctrl/ctrl.h"
 
+#include <poll.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/un.h>
@@ -168,8 +169,30 @@ void CtrlServer::serve_conn(int fd)
     frames::FrameDecoder dec;
     char buf[8192];
     bool done = false;
+    int idle_ticks = 0;
     while (running_.load() && !done)
     {
+        // Bounded wait so a connected-but-silent client cannot pin a worker
+        // thread for the life of the daemon (and so stop() can join it).
+        struct pollfd pfd
+        {
+        };
+        pfd.fd = fd;
+        pfd.events = POLLIN;
+        const int pr = ::poll(&pfd, 1, 1000);
+        if (!running_.load()) break;
+        if (pr < 0)
+        {
+            if (errno == EINTR) continue;
+            break;
+        }
+        if (pr == 0)
+        {
+            // Idle too long: give up on this client.
+            if (++idle_ticks > 30) break;
+            continue;
+        }
+        idle_ticks = 0;
         ssize_t n = ::read(fd, buf, sizeof(buf));
         if (n <= 0) break;
         // A single read may carry several pipelined requests; drain them all
