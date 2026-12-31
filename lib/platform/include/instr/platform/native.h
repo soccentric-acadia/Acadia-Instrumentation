@@ -267,7 +267,7 @@ class NativePlatform : public IPlatform
     /// @param iface Interface the configuration applies to.
     /// @param text Rendered configuration text.
     /// @return ok(), or the error encountered.
-    Error write_wireless_conf(const std::string& mode, const std::string& iface, const std::string& text);
+    Error write_wireless_conf(const std::string& mode, const std::string& iface, const std::string& text) override;
     /// @brief What the last apply_network_plan did (or would have done on a host).
     /// @return Log of executed or intended network commands.
     const std::vector<std::string>& applied_commands() const

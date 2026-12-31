@@ -379,6 +379,12 @@ class SimulatedPlatform : public IPlatform
 /// @param plan_json Rendered network plan (interfaces, firewall, ssh windows, wg, time).
     /// @return ok(), or the error encountered.
     Error apply_network_plan(const std::string& plan_json) override;
+    /// @brief Record a rendered wireless config write (simulated: memory only).
+    /// @param mode "client" or "ap".
+    /// @param iface Wireless interface.
+    /// @param text Rendered config text.
+    /// @return ok().
+    Error write_wireless_conf(const std::string& mode, const std::string& iface, const std::string& text) override;
 /// @brief True when HQ is currently reachable.
     /// @return True when HQ is currently reachable.
     bool hq_reachable() override;

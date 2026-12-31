@@ -344,6 +344,19 @@ class IPlatform
     /// @param plan_json Rendered network plan (interfaces, firewall, ssh windows, wg, time).
     /// @return ok(), or the error encountered.
     virtual Error apply_network_plan(const std::string& plan_json) = 0;
+    /// @brief Write the rendered wpa_supplicant/hostapd configuration for a wireless plan (§7.2).
+    ///
+    /// @param mode "client" or "ap" (networkd's plan mode).
+    /// @param iface Wireless interface.
+    /// @param text Rendered supplicant/hostapd configuration text.
+    /// @return ok(), or the write error.
+    virtual Error write_wireless_conf(const std::string& mode, const std::string& iface, const std::string& text)
+    {
+        (void)mode;
+        (void)iface;
+        (void)text;
+        return Error::none();
+    }
     /// @brief True when HQ is currently reachable.
     /// @return True when HQ is currently reachable.
     virtual bool hq_reachable() = 0;

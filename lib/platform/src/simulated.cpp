@@ -45,6 +45,18 @@ SimulatedPlatform::SimulatedPlatform()
     units_["instr-istate.service"] = true;
 }
 
+/// @brief Record a rendered wireless config write (simulated: memory only).
+/// @param mode "client" or "ap".
+/// @param iface Wireless interface.
+/// @param text Rendered config text.
+/// @return ok().
+Error SimulatedPlatform::write_wireless_conf(const std::string& mode, const std::string& iface, const std::string& text)
+{
+    std::lock_guard<std::mutex> lk(mu_);
+    applied_plans_.push_back("write_wireless_conf " + mode + " " + iface + ": " + text);
+    return Error::none();
+}
+
 /// @brief Script the factory identity returned to the daemons.
 /// @param id Identity the daemons will read.
 void SimulatedPlatform::set_factory_identity(const FactoryIdentity& id)

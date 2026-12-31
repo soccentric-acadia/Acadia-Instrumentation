@@ -141,6 +141,12 @@ class NetworkdCore
     {
         return ssh_;
     }
+    /// @brief Script the wireless PSK (tests/runtime).
+    /// @param psk Pre-shared key.
+    void set_wireless_psk(const std::string& psk)
+    {
+        psk_ = psk;
+    }
     /// @brief Script tunnel state (tests).
     /// @param up Tunnel state to script.
     void set_tunnel_up(bool up)
@@ -222,6 +228,7 @@ class NetworkdCore
     bool tunnel_up_ = false;            ///< Tracked tunnel state.
     std::function<bool()> reachability_;      ///< Reachability hook (tests).
     std::function<double()> clock_fn_;        ///< Guard clock hook (tests).
+    std::string psk_;          ///< Resolved wireless PSK (never logged, never in the plan JSON).
     std::function<void(const std::string&, const std::string&)> event_sink_;   ///< Event sink.
     std::vector<std::string> last_rank_;       ///< Last computed interface ranking.
 };

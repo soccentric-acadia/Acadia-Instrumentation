@@ -42,6 +42,15 @@ Error NetworkdCore::load_plan(const NetworkPlan& plan)
 /// @brief Render and apply the current plan through the platform.
 Error NetworkdCore::apply()
 {
+    // Write the rendered supplicant/hostapd config first when wireless is on:
+    // the plan JSON only carries a psk reference (never the secret), so the
+    // rendered config is what makes wpa_supplicant/hostapd usable.
+    if (plan_.wireless.enabled && plan_.wireless.mode != "off" && !plan_.wireless.iface.empty())
+    {
+        auto w = render_wireless(plan_.wireless, psk_);
+        Error we = plat_.write_wireless_conf(plan_.wireless.mode, plan_.wireless.iface, plan_.wireless.mode == "client" ? w.wpa_supplicant_conf : w.hostapd_conf);
+        if (!we.ok()) return we;
+    }
     JValue j = render_plan_json(plan_);
     Error e = plat_.apply_network_plan(j.dump());
     if (!e.ok()) return e;
@@ -249,6 +258,9 @@ Error NetworkdCore::apply_config(const ConfigDocument& doc)
 
     auto next = plan_from_config(doc);
     if (!next.ok()) return next.error;
+    // The wireless PSK is a secret: carried in the (protected) delivered config
+    // but never copied into the plan JSON or the emitted status.
+    psk_ = doc.get_string("wireless.psk");
     // Preserve what configuration does not own: the tunnel parameters come
     // from enrollment, and the time policy comes from istate (R8).
     (*next).wg = plan_.wg;

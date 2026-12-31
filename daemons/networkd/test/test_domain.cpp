@@ -239,3 +239,26 @@ TEST(NetworkdRemoteAccess, OpeningAWindowEnablesAndClosingDisablesSsh)
     ASSERT_TRUE(c.ok) << c.error_message;
     EXPECT_FALSE(core.plan().ssh_enabled);
 }
+
+/// @brief With a PSK configured, apply() writes the rendered wpa_supplicant
+/// config (the plan JSON only carries the psk reference, never the secret).
+TEST(NetworkdWireless, ApplyWritesRenderedSupplicantConfigFromPsk)
+{
+    platform::SimulatedPlatform plat;
+    plat.set_hq_reachable(true);
+    ManualTimeSource ts;
+    NetworkdCore core(plat, ts);
+    ConfigDocument doc;
+    doc.set_bool("wireless.enabled", true, Origin::Local);
+    doc.set("wireless.mode", "client", Origin::Local);
+    doc.set("wireless.interface", "wlan0", Origin::Local);
+    doc.set("wireless.ssid", "site", Origin::Local);
+    doc.set("wireless.psk", "SUPER-SECRET", Origin::Local);
+    ASSERT_TRUE(core.apply_config(doc).ok());
+    // The rendered supplicant config was written through the platform with
+    // the resolved PSK (and never leaked into the plan JSON).
+    bool wrote = false;
+    for (const auto& entry : plat.applied_plans())
+        if (entry.find("write_wireless_conf") != std::string::npos && entry.find("SUPER-SECRET") != std::string::npos) wrote = true;
+    EXPECT_TRUE(wrote) << "apply() did not write the rendered wireless config";
+}

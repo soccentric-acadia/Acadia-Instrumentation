@@ -116,6 +116,10 @@
           "type": "integer",
           "minimum": 1,
           "maximum": 196
+        },
+        "psk": {
+          "type": "string",
+          "description": "Wireless pre-shared key (secret; kept in /pst, never in the plan JSON)."
         }
       },
       "additionalProperties": false
