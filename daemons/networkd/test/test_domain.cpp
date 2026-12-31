@@ -219,3 +219,23 @@ TEST(NetworkdTunnel, SetTunnelConfigCommandAppliesEnrolledTunnel)
     auto bad = table.dispatch("set-tunnel-config", R"({"hq_endpoint":"hq.example:51820"})");
     EXPECT_FALSE(bad.ok);
 }
+
+/// @brief ssh-open actually enables sshd (plan.ssh_enabled applied), and
+/// ssh-close disables it again.
+TEST(NetworkdRemoteAccess, OpeningAWindowEnablesAndClosingDisablesSsh)
+{
+    platform::SimulatedPlatform plat;
+    ManualTimeSource ts;
+    NetworkdCore core(plat, ts);
+    auto table = build_networkd_table(&core);
+    auto r = table.dispatch("ssh-open", R"({"operator":"alice","ttl_s":600})");
+    ASSERT_TRUE(r.ok) << r.error_message;
+    EXPECT_TRUE(core.plan().ssh_enabled);
+    bool applied = false;
+    for (const auto& j : plat.applied_plans())
+        if (j.find("ssh_enabled") != std::string::npos && j.find("true") != std::string::npos) applied = true;
+    EXPECT_TRUE(applied) << "ssh-open did not apply ssh_enabled=true";
+    auto c = table.dispatch("ssh-close", "{}");
+    ASSERT_TRUE(c.ok) << c.error_message;
+    EXPECT_FALSE(core.plan().ssh_enabled);
+}

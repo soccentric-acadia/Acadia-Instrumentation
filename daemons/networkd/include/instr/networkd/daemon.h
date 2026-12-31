@@ -153,6 +153,19 @@ class NetworkdCore
         return tunnel_up_;
     }
 
+    /// @brief Open a time-boxed, attributed inbound SSH window (§7.2, §10).
+    ///
+    /// Opens the window and actually enables sshd for its duration: the plan's
+    /// ssh_enabled is set and applied. Without applying, a window would expire
+    /// without SSH ever having been reachable.
+    /// @param operator_name Named operator for attribution.
+    /// @param ttl_s Window lifetime (1s..24h, clamped to the configured cap).
+    /// @return The opened window, or an error.
+    Result<SshWindow> open_ssh_window(const std::string& operator_name, uint64_t ttl_s);
+    /// @brief Close every inbound SSH window and disable sshd.
+    /// @return ok(), or the apply error.
+    Error close_ssh_windows();
+
     /// @brief Apply the time policy passed down from istate; renders daemon configs.
     /// @param policy Time policy from istate.
     /// @return ok(), or the render/apply error.

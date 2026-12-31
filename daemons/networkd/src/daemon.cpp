@@ -109,6 +109,44 @@ Error NetworkdCore::apply_tunnel(const WgConfig& wg)
     return Error::none();
 }
 
+/// @brief Open a time-boxed, attributed inbound SSH window (§7.2, §10).
+/// @param operator_name Named operator for attribution.
+/// @param ttl_s Window lifetime (1s..24h, clamped to the configured cap).
+/// @return The opened window, or an error.
+Result<SshWindow> NetworkdCore::open_ssh_window(const std::string& operator_name, uint64_t ttl_s)
+{
+    auto w = ssh_.open(operator_name, ttl_s, wall_now_s());
+    if (!w.ok()) return w;
+    // Actually enable sshd for the window; without this the window expires
+    // without SSH ever having been reachable.
+    if (!plan_.ssh_enabled)
+    {
+        plan_.ssh_enabled = true;
+        Error e = apply();
+        if (!e.ok())
+        {
+            plan_.ssh_enabled = false;
+            ssh_.close_all();
+            return Result<SshWindow>::fail(e);
+        }
+    }
+    if (event_sink_) event_sink_("remote_access_opened", "{\"operator\":\"" + w->operator_name + "\"}");
+    return w;
+}
+
+/// @brief Close every inbound SSH window and disable sshd.
+/// @return ok(), or the apply error.
+Error NetworkdCore::close_ssh_windows()
+{
+    ssh_.close_all();
+    if (plan_.ssh_enabled)
+    {
+        plan_.ssh_enabled = false;
+        return apply();
+    }
+    return Error::none();
+}
+
 /// @brief Render effective state as JSON.
 /// @return The effective state as JSON.
 std::string NetworkdCore::status_json() const
@@ -353,7 +391,7 @@ CommandTable build_networkd_table(NetworkdCore* core)
                if (!a.ok()) return CommandResult::from_error(a.error);
                std::string op = (*a).get_string("operator");
                uint64_t ttl = uint64_t((*a).get_number("ttl_s", 0));
-               auto w = core->ssh().open(op, ttl, core->wall_now_s());
+               auto w = core->open_ssh_window(op, ttl);
                if (!w.ok()) return CommandResult::from_error(w.error);
                JValue o = JValue::object();
                o.set("operator", JValue(w->operator_name));
@@ -361,7 +399,8 @@ CommandTable build_networkd_table(NetworkdCore* core)
                return CommandResult::good(o.dump());
            }});
     t.add({"ssh-close", "close all inbound SSH windows", {}, [core](const std::string&) {
-               core->ssh().close_all();
+               Error e = core->close_ssh_windows();
+               if (!e.ok()) return CommandResult::from_error(e);
                return CommandResult::good(std::string("{\"closed\":true}"));
            }});
     t.add({"ssh-list", "list SSH windows", {}, [core](const std::string&) {
