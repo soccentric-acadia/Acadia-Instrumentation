@@ -215,7 +215,20 @@ Error SimulatedPlatform::set_boot_slot(const std::string& slot, bool trial)
     if (fail_boot_slots_) return Error::make(Errc::Io, "simulated set-slot failure", "boot");
     std::lock_guard<std::mutex> lk(mu_);
     if (slot != "A" && slot != "B") return Error::make(Errc::InvalidArgument, "bad slot", slot);
-    if (trial) slots_.pending = slot;
+    if (trial) { slots_.pending = slot; }
+    else
+    {
+        // Not a trial: this slot is the active one from here on (the same
+        // contract NativePlatform implements by writing boot_slot directly).
+        // Selecting the already-active slot (a rollback to the previous slot
+        // that is still running) must not turn the other slot into itself.
+        if (slot != slots_.active)
+        {
+            slots_.inactive = slots_.active;
+            slots_.active = slot;
+        }
+        slots_.pending.clear();
+    }
     return Error::none();
 }
 /// @brief Confirm the currently pending slot as good.

@@ -182,6 +182,35 @@ TEST(OtaPipeline, UnconfirmedUpdateAutoRollsBack)
     EXPECT_EQ(f.eng->history()[0].result, "rolled_back");
 }
 
+/// @brief Rollback selects the previously-running slot, not the trial slot.
+TEST(OtaPipeline, RollbackSelectsThePreviousSlot)
+{
+    Fixture f;
+    std::string body = "NEW";
+    auto m = f.make_manifest(body, "2.0.0");
+    f.eng->receive_chunk(body, 0);
+    f.eng->stage(m, "enrollment-secret", "1.0.0");
+    f.eng->apply();
+    // Trial is pending on B while A is still active; rolling back must select
+    // A (the previous slot) as the permanent boot target.
+    f.eng->rollback("manual");
+    auto slots = f.plat.boot_slots();
+    ASSERT_TRUE(slots.ok());
+    EXPECT_EQ(slots->active, "A");
+    EXPECT_EQ(slots->pending, "");
+    EXPECT_EQ(f.eng->state().state, "rolled_back");
+    // After a confirmed update (B active), rollback returns to A.
+    std::string body2 = "NEWER";
+    auto m2 = f.make_manifest(body2, "2.1.0");
+    f.eng->receive_chunk(body2, 0);
+    ASSERT_TRUE(f.eng->stage(m2, "enrollment-secret", "2.0.0").ok());
+    ASSERT_TRUE(f.eng->apply().ok());
+    ASSERT_TRUE(f.eng->confirm().ok());
+    EXPECT_EQ(f.plat.boot_slots()->active, "B");
+    EXPECT_TRUE(f.eng->rollback("manual").ok());
+    EXPECT_EQ(f.plat.boot_slots()->active, "A");
+}
+
 /// @brief Resume rejects a chunk whose offset does not match the persisted one.
 TEST(OtaPipeline, ResumeRejectsMismatchedOffset)
 {

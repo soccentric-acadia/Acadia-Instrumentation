@@ -284,6 +284,11 @@ Error OtaEngine::confirm()
     if (!e.ok()) return e;
     state_.state = "confirmed";
     emit("confirmed", 1.0, "update confirmed: " + state_.to_version);
+    // The staged artifact and resume offset belong to the finished update:
+    // keeping them would make the next update append to the old bytes and
+    // resume at the wrong offset (verify would then see a sha mismatch).
+    fs_.remove(staging_path(), false);
+    fs_.remove(offset_path(), false);
     HistoryEntry h;
     h.from_version = state_.from_version;
     h.to_version = state_.to_version;
@@ -300,13 +305,21 @@ Error OtaEngine::rollback(const std::string& reason)
 {
     auto slots = plat_.boot_slots();
     if (!slots.ok()) return slots.error;
-    Error e = plat_.set_boot_slot(slots->inactive, /*trial=*/false);
+    // The slot that was running before the trial is the rollback target: if
+    // the trial slot is still pending (never confirmed), `active` is that
+    // previous slot; if the trial was already confirmed as active, the other
+    // slot is the previous one. Either way, select the previously-running slot
+    // — NOT slots->inactive, which is the slot we are trying to leave.
+    const std::string target = slots->pending.empty() ? slots->inactive : slots->active;
+    Error e = plat_.set_boot_slot(target, /*trial=*/false);
     if (!e.ok()) return e;
     e = plat_.confirm_boot_slot();
     if (!e.ok()) return e;
     state_.state = "rolled_back";
     state_.error = reason;
     emit("rolled_back", 0, "rollback: " + reason);
+    fs_.remove(staging_path(), false);
+    fs_.remove(offset_path(), false);
     HistoryEntry h;
     h.from_version = state_.from_version;
     h.to_version = state_.to_version;
