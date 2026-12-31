@@ -1224,6 +1224,18 @@ class ConfigurationApiImpl final : public istate::ConfigurationApi::Service
     grpc::Status RelayCommand(grpc::ServerContext*, const istate::RelayRequest* req, common::Ack* reply) override
     {
         // Full-coverage pass-through to a spoke (Configuration → spoke via istate).
+        // Authorization is enforced here too: the matrix denies HQ destructive
+        // spoke operations, and a relayed command must not be a back door
+        // around control_allowed() (which the Control() path checks).
+        const std::string actor = req->command().issued_by().empty() ? std::string("configuration") : req->command().issued_by();
+        if (!control_allowed(actor, req->command().op()))
+        {
+            reply->set_id(req->command().id());
+            reply->set_ok(false);
+            reply->set_code("permission-denied");
+            reply->set_message("operation is not permitted for actor " + actor);
+            return grpc::Status::OK;
+        }
         auto fut = core_.relay_command(req->daemon(), req->command());
         if (fut.wait_for(std::chrono::seconds(5)) != std::future_status::ready) return grpc::Status(grpc::StatusCode::DEADLINE_EXCEEDED, "spoke " + req->daemon() + " not responsive");
         auto j = json_parse(fut.get());
@@ -1980,6 +1992,13 @@ bool HqClient::try_session()
                 {
                     log_.error("istate", "HQ generic command refused: no daemon in json_args");
                     core_.push_event_to_spool("{\"kind\":\"hq_command_refused\",\"reason\":\"no_daemon\"}");
+                }
+                else if (!control_allowed("hq", cmd.op()))
+                {
+                    // HQ may not run destructive spoke operations (authorization
+                    // matrix): deny here, not only on the Control() path.
+                    log_.error("istate", "HQ generic command refused: op '" + cmd.op() + "' is not permitted for HQ");
+                    core_.push_event_to_spool("{\"kind\":\"hq_command_refused\",\"reason\":\"permission-denied\",\"op\":\"" + cmd.op() + "\"}");
                 }
                 else { core_.relay_command(daemon, cmd); }
             }

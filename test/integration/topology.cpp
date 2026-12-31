@@ -479,3 +479,36 @@ TEST(Topology, UdsTargetFromDefaultRootIsAPathUri)
     // End to end, the Topology fixture builds its run dir the same way, so
     // the spoke registration tests above dial exactly this form.
 }
+
+/// @brief RelayCommand cannot be used to route around the HQ authorization
+/// matrix: a destructive op is denied at istate before reaching a spoke.
+TEST(Topology, RelayCommandEnforcesControlAuthorization)
+{
+    Topology t;
+    t.start_monitord();
+    ASSERT_TRUE(wait_for([&] { return t.mon->registered(); }));
+
+    auto channel = grpc::CreateCustomChannel(t.target("configuration"), grpc::InsecureChannelCredentials(), grpc::ChannelArguments());
+    auto stub = istate::ConfigurationApi::NewStub(channel);
+    grpc::ClientContext ctx;
+    istate::RelayRequest req;
+    req.set_daemon("monitord");
+    req.mutable_command()->set_id(1);
+    req.mutable_command()->set_op("reset"); // destructive
+    req.mutable_command()->set_issued_by("hq");
+    common::Ack ack;
+    ASSERT_TRUE(stub->RelayCommand(&ctx, req, &ack).ok());
+    EXPECT_FALSE(ack.ok());
+    EXPECT_EQ(ack.code(), "permission-denied");
+
+    // A read-only op from HQ is still allowed through.
+    grpc::ClientContext ctx2;
+    istate::RelayRequest req2;
+    req2.set_daemon("monitord");
+    req2.mutable_command()->set_id(2);
+    req2.mutable_command()->set_op("status");
+    req2.mutable_command()->set_issued_by("hq");
+    common::Ack ack2;
+    ASSERT_TRUE(stub->RelayCommand(&ctx2, req2, &ack2).ok());
+    EXPECT_TRUE(ack2.ok()) << ack2.message();
+}
