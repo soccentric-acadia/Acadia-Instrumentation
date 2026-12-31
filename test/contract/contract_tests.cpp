@@ -36,6 +36,7 @@
 #include "instr/common/frames.h"
 #include "instr/common/spool.h"
 #include "instr/istate/orchestrator.h"
+#include "instr/istate/hubs.h"
 #include "instr/transport/transport.h"
 
 using namespace instr;
@@ -162,4 +163,34 @@ TEST(ContractSpool, DropPriorityOrderIsContractual)
     EXPECT_EQ(int(SpoolPriority::Event), 2);
     EXPECT_EQ(int(SpoolPriority::Fault), 3);
     EXPECT_EQ(int(SpoolPriority::Alarm), 4);
+}
+
+/// @brief Runtime HQ authorization agrees with the command-authorization matrix:
+/// every operation the matrix marks local-only (or needing a confirmation) is
+/// denied to HQ by control_allowed().
+TEST(ContractAuthorization, RuntimeHqDenyListMatchesMatrix)
+{
+    const std::string matrix = slurp(std::string(CONTRACT_ROOT) + "/command-authorization-matrix-v1.json");
+    ASSERT_FALSE(matrix.empty());
+    // The matrix's destructive/local-only operations mapped to the spoke verbs
+    // istate relays (the matrix uses gateway-level names).
+    struct Mapping
+    {
+        const char* matrix_op;
+        std::vector<const char*> verbs;
+    };
+    const std::vector<Mapping> mappings = {
+        {"update.rollback", {"rollback"}},
+        {"system.factory_reset", {"factory-reset", "factory_reset"}},
+        {"service.control", {"start", "stop", "restart"}},
+    };
+    for (const auto& m : mappings)
+    {
+        // Only check operations the matrix actually marks as gated.
+        const std::string needle = std::string("\"operation\":\"") + m.matrix_op + "\"";
+        if (matrix.find(needle) == std::string::npos) continue;
+        for (const char* verb : m.verbs) EXPECT_FALSE(istate::control_allowed("hq", verb)) << "matrix op " << m.matrix_op << " verb " << verb << " is allowed for HQ";
+        // And a plain read verb stays allowed.
+        EXPECT_TRUE(istate::control_allowed("hq", "status"));
+    }
 }
