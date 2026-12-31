@@ -117,9 +117,13 @@ class LogStore
         uint64_t bytes_freed = 0; ///< Bytes reclaimed by this pass.
     };
     /// @brief Enforce retention (count + age) and the per-class storage budget.
-    /// @param now_mono_ns Current monotonic time for age checks.
+    /// @param now_mono_ns Current monotonic time (kept for callers/tests).
+    /// @param now_wall_s Current wall-clock unix seconds for age checks. The
+    /// active file's mtime is NOT a substitute — a rarely-written source would
+    /// compare stale files against an equally stale reference. When negative
+    /// (unknown clock), age retention is skipped rather than mis-applied.
     /// @return Counts of what this pass removed.
-    PruneStats enforce_retention(uint64_t now_mono_ns);
+    PruneStats enforce_retention(uint64_t now_mono_ns, int64_t now_wall_s = -1);
     /// @brief Override the storage budget for this class.
     /// @param b Storage budget in bytes.
     void set_budget_bytes(uint64_t b)

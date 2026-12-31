@@ -205,7 +205,7 @@ int main(int argc, char** argv)
     instr::logmanager::DaemonLogRotator rotator(fs);
     rotator.configure(core.config().daemon_logs);
     instr::PeriodicWorker prune("logmanager-prune", core.config().prune_interval_s, [&] {
-        auto st = core.store().enforce_retention(ts.mono_ns());
+        auto st = core.store().enforce_retention(ts.mono_ns(), ts.wall_ns() / 1'000'000'000ll);
         size_t daemon_rotated = rotator.enforce();
         if (st.files_removed || daemon_rotated) log.info("logmanager", "pruned " + std::to_string(st.files_removed) + " files, " + std::to_string(st.bytes_freed) + " bytes, rotated " + std::to_string(daemon_rotated) + " daemon logs");
     });

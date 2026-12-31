@@ -174,7 +174,7 @@ uint64_t LogStore::total_bytes() const
 /// @brief Enforce retention (count + age) and the storage budget.
 /// @param now_mono_ns Current monotonic time.
 /// @return Counts of what this pass removed.
-LogStore::PruneStats LogStore::enforce_retention(uint64_t now_mono_ns)
+LogStore::PruneStats LogStore::enforce_retention(uint64_t now_mono_ns, int64_t now_wall_s)
 {
     PruneStats st;
     for (const auto& spec : sources_)
@@ -201,10 +201,10 @@ LogStore::PruneStats LogStore::enforce_retention(uint64_t now_mono_ns)
         // well as in count). A rotated file older than the source's max_age is
         // removed regardless of how few there are — an appliance that logs
         // rarely should not keep last year's entries forever.
-        if (spec.max_age_s > 0)
+        if (spec.max_age_s > 0 && now_wall_s >= 0)
         {
             auto now = fs_.file_mtime_s(fs_.join(base_, spec.name + ".log"));
-            const int64_t reference = now.ok() ? *now : 0;
+            const int64_t reference = now_wall_s > 0 ? now_wall_s : (now.ok() ? *now : 0);
             if (reference > 0)
             {
                 for (const auto& f : files_for(spec.name))

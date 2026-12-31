@@ -256,7 +256,7 @@ TEST(LogStore, RetainsByAgeNotOnlyByCount)
     fs.set_now_unix_s(1'700'000'000 + 8 * 24 * 3600);
     for (int i = 0; i < 12; ++i) append("new entry number " + std::to_string(i));
 
-    auto st = store.enforce_retention(0);
+    auto st = store.enforce_retention(0, 1'700'000'000 + 8 * 24 * 3600);
     EXPECT_GT(st.files_removed, 0u) << "nothing was pruned by age";
 
     // Everything left is within the window, and the active file survives.
@@ -294,7 +294,7 @@ TEST(LogStore, AgeRetentionIsDisabledWhenMaxAgeIsZero)
     }
     const size_t before = store.files_for("app").size();
     fs.set_now_unix_s(1'700'000'000 + 3650 * 24 * 3600); // ten years later
-    store.enforce_retention(0);
+    store.enforce_retention(0, 1'700'000'000 + 3650 * 24 * 3600);
     EXPECT_EQ(store.files_for("app").size(), before);
 }
 
@@ -564,4 +564,36 @@ TEST(LogCollect, TailSubscribersReceiveLiveCollectedLines)
     f.fs.write("/var/log/app.log", "INFO streamed2\n");
     c.poll();
     EXPECT_EQ(seen.size(), 1u);
+}
+
+/// @brief Age retention uses the wall clock, not the active file's mtime: a
+/// rarely-written source must not keep stale files just because its active
+/// file is also old.
+TEST(LogStore, AgeRetentionUsesWallClockNotActiveMtime)
+{
+    SimulatedFileSystem fs;
+    LogStore store(fs, "/logs");
+    SourceSpec s;
+    s.name = "app";
+    s.kind = "file";
+    s.rotate_size_bytes = 64;
+    s.retention_files = 100;
+    s.max_age_s = 7 * 24 * 3600;
+    store.configure({s});
+    LogLine l;
+    l.source = "app";
+    l.level = "INFO";
+    // Write at an old time so the rotated files age out by wall clock.
+    fs.set_now_unix_s(1'700'000'000);
+    for (int i = 0; i < 12; ++i)
+    {
+        l.message = "old " + std::to_string(i);
+        (void)store.append("app", l);
+    }
+    ASSERT_GT(store.files_for("app").size(), 1u);
+    // Active file is untouched since then (same old mtime), but the wall clock
+    // has moved on ten days: stale rotations must be pruned.
+    auto st = store.enforce_retention(0, 1'700'000'000 + 10 * 24 * 3600);
+    EXPECT_GT(st.files_removed, 0u);
+    EXPECT_EQ(store.files_for("app").size(), 1u); // only the active file remains
 }

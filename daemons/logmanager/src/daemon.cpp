@@ -266,7 +266,7 @@ CommandTable build_log_table(LogCore* core)
                return CommandResult::good(o.dump());
            }});
     t.add({"prune", "enforce retention and budget now", {}, [core](const std::string&) {
-               auto st = core->store().enforce_retention(core->clock().mono_ns());
+               auto st = core->store().enforce_retention(core->clock().mono_ns(), core->clock().wall_ns() / 1'000'000'000ll);
                JValue o = JValue::object();
                o.set("files_removed", JValue(double(st.files_removed)));
                o.set("bytes_freed", JValue(double(st.bytes_freed)));
