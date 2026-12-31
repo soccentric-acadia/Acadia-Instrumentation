@@ -12,6 +12,8 @@ Wants=instr-istate.service instr-networkd.service
 
 [Service]
 Type=notify
+# ota writes the boot slots through the platform (gated by INSTR_APPLY_NETWORK).
+Environment=INSTR_APPLY_NETWORK=1
 ExecStart=/usr/bin/instr-ota
 Restart=on-failure
 RestartSec=2s

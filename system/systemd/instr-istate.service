@@ -10,6 +10,10 @@ After=network.target local-fs.target
 
 [Service]
 Type=notify
+# istate orchestrates spoke units through systemctl, which the platform
+# gates behind INSTR_APPLY_NETWORK (a no-op guard for build hosts; on the
+# device the mutations must really happen).
+Environment=INSTR_APPLY_NETWORK=1
 ExecStart=/usr/bin/instr-istate
 Restart=on-failure
 RestartSec=2s

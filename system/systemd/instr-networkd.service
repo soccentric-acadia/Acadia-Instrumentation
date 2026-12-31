@@ -7,6 +7,9 @@ Wants=instr-istate.service instr-faults.service instr-monitord.service instr-har
 
 [Service]
 Type=notify
+# networkd applies the network plan (interfaces, firewall, wg, time daemons)
+# through the platform, which is dry-run unless INSTR_APPLY_NETWORK=1.
+Environment=INSTR_APPLY_NETWORK=1
 ExecStart=/usr/bin/instr-networkd
 Restart=on-failure
 RestartSec=2s

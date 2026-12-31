@@ -225,3 +225,12 @@ TEST(SystemFiles, IstateSpokeControlPolkitRuleIsScoped)
     EXPECT_NE(rule.find("/^instr-[a-z]+\\.service$/"), std::string::npos);
     EXPECT_EQ(rule.find("\"enable\""), std::string::npos) << "only start/stop/restart";
 }
+
+/// @brief The units that mutate the system set INSTR_APPLY_NETWORK=1 so the
+/// native platform actually applies (rather than staying in host dry-run).
+TEST(SystemFiles, MutatingUnitsEnablePlatformApply)
+{
+    for (const char* d : {"istate", "networkd", "ota", "monitord"}) EXPECT_NE(unit(d).find("Environment=INSTR_APPLY_NETWORK=1"), std::string::npos) << d << " does not enable platform apply";
+    // Read-only/observation-only daemons do not need it.
+    for (const char* d : {"faults", "alarms", "telemetry", "backup", "logmanager"}) EXPECT_EQ(unit(d).find("INSTR_APPLY_NETWORK"), std::string::npos) << d << " should stay dry-run";
+}
