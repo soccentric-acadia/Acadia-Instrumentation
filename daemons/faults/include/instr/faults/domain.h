@@ -35,6 +35,7 @@
 #include "common.pb.h"
 #include "instr/common/alarm_codec.h"
 #include "instr/common/error.h"
+#include "instr/common/json.h"
 #include "instr/common/rate_limiter.h"
 #include "instr/common/timestamps.h"
 
@@ -79,8 +80,10 @@ struct FaultRecord
 
 /// @brief Loads and validates a fault-rules.yaml document.
 /// @param yaml_text Rules source text.
+/// @param schema Optional JSON Schema to validate the document against before
+///               parsing (the shipped fault-rules.schema.json). Null skips it.
 /// @return Parsed rules, or a diagnosable parse error.
-Result<std::vector<FaultRule>> load_rules(const std::string& yaml_text);
+Result<std::vector<FaultRule>> load_rules(const std::string& yaml_text, const JValue* schema = nullptr);
 
 /// @brief Rule matching with $device extraction heuristics for dedup keys.
 class RuleEngine

@@ -28,6 +28,7 @@
 #include <gtest/gtest.h>
 
 #include "instr/common/timestamps.h"
+#include "instr/common/config.h"
 #include "instr/faults/domain.h"
 
 using namespace instr;
@@ -254,4 +255,28 @@ TEST(FaultsDedupKey, ReplacesAllPlaceholders)
     std::string k2 = RuleEngine::render_dedup_key("dev:$device/bus:$device", "mmcblk0: I/O error");
     EXPECT_EQ(k2.find("$device"), std::string::npos) << k2;
     EXPECT_NE(k2.find("mmcblk0"), std::string::npos);
+}
+
+/// @brief With a schema, a malformed rule (bad severity) is rejected loudly.
+TEST(FaultRulesSchema, SchemaRejectsMalformedRulesLoudly)
+{
+    auto schema_txt = load_schema_text(R"({"type":"object","required":["rules"],"properties":{"rules":{"type":"array","items":{"type":"object","required":["name","pattern","fault_id","severity"],"properties":{"severity":{"type":"string","enum":["INFO","WARNING","MINOR","MAJOR","CRITICAL"]}}}}}})");
+    ASSERT_TRUE(schema_txt.ok());
+    const std::string bad = R"yaml(rules:
+  - name: r1
+    pattern: "boom"
+    fault_id: "0x5_01_1_0001"
+    severity: BOGUS
+)yaml";
+    auto r = load_rules(bad, &*schema_txt);
+    EXPECT_FALSE(r.ok());
+    EXPECT_NE(r.error.message.find("rejected"), std::string::npos);
+    // A valid document still loads.
+    const std::string good = R"yaml(rules:
+  - name: r1
+    pattern: "boom"
+    fault_id: "0x5_01_1_0001"
+    severity: MAJOR
+)yaml";
+    EXPECT_TRUE(load_rules(good, &*schema_txt).ok());
 }

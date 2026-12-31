@@ -73,7 +73,16 @@ int main(int argc, char** argv)
     if (rules_txt.ok()) log.info("faults", "fault rules loaded from " + rules_used);
     if (rules_txt.ok())
     {
-        instr::Error e = core.load_rules(*rules_txt);
+        // Validate against the shipped fault-rules schema (loud rejection of a
+        // malformed rule set rather than silent defaults).
+        instr::JValue rules_schema = instr::JValue::object();
+        auto rs_txt = fs.read(root + "/usr/share/instrumentation/schemas/fault-rules.schema.json");
+        if (rs_txt.ok())
+        {
+            auto parsed = instr::load_schema_text(*rs_txt);
+            if (parsed.ok()) rules_schema = *parsed;
+        }
+        instr::Error e = core.load_rules(*rules_txt, rules_schema.size() > 0 ? &rules_schema : nullptr);
         if (!e.ok()) std::fprintf(stderr, "faults: %s\n", e.str().c_str());
     }
 

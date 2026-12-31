@@ -91,10 +91,11 @@ class FaultsCore
 
     /// @brief Replace the rule set (compiled processor rebuilt on success).
     /// @param yaml_text Rules source text.
+    /// @param schema Optional JSON Schema to validate against before parsing.
     /// @return ok(), or the rules parse error.
-    Error load_rules(const std::string& yaml_text)
+    Error load_rules(const std::string& yaml_text, const JValue* schema = nullptr)
     {
-        auto parsed = domain::load_rules(yaml_text);
+        auto parsed = domain::load_rules(yaml_text, schema);
         if (!parsed.ok()) return parsed.error;
         rules_text_ = yaml_text;
         processor_ = FaultProcessor(*parsed);

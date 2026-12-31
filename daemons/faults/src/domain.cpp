@@ -25,6 +25,8 @@
 
 #include <yaml-cpp/yaml.h>
 
+#include "instr/common/json.h"
+
 #include <cctype>
 
 namespace instr
@@ -59,8 +61,22 @@ Result<uint32_t> parse_fault_id_text(const std::string& text)
 /// @brief Parse and validate a fault-rules.yaml document.
 /// @param yaml_text Rules source text.
 /// @return Parsed rules, or a diagnosable parse error.
-Result<std::vector<FaultRule>> load_rules(const std::string& yaml_text)
+Result<std::vector<FaultRule>> load_rules(const std::string& yaml_text, const JValue* schema)
 {
+    // Schema validation first: a typo in a rule (wrong severity enum, bad
+    // fault-id shape) is a loud rejection, not a silent default (REQ §7.5).
+    if (schema && schema->is_object() && schema->size() > 0)
+    {
+        auto j = json_from_yaml_text(yaml_text);
+        if (!j.ok()) return Result<std::vector<FaultRule>>::fail(j.error);
+        std::vector<JsonValidator::Issue> issues;
+        if (!JsonValidator::validate(*schema, *j, &issues))
+        {
+            std::string msg = "fault-rules.yaml rejected:";
+            for (const auto& is : issues) msg += " [" + is.path + "] " + is.message + ";";
+            return Result<std::vector<FaultRule>>::fail(Errc::InvalidArgument, msg, "fault-rules.yaml");
+        }
+    }
     try
     {
         YAML::Node root = YAML::Load(yaml_text);
