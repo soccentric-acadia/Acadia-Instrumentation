@@ -301,3 +301,17 @@ TEST(AlarmsAutoClear, AutoAlarmsClearWhenConditionStopsBeingAsserted)
     ASSERT_EQ(f.mgr.active().size(), 1u);
     EXPECT_EQ(f.mgr.active()[0].alarm_id, 0x10410007u); // manual still active
 }
+
+/// @brief R5: an alarm must be declared by a named application; an empty or
+/// malformed owner is refused.
+TEST(AlarmsRaise, EmptyOrMalformedOwnerIsRefused)
+{
+    Fixture f;
+    auto none = f.mgr.raise(0x30220002u, "", "x");
+    EXPECT_FALSE(none.ok());
+    EXPECT_EQ(none.error.code, Errc::InvalidArgument);
+    auto bad = f.mgr.raise(0x30220002u, "app; drop table", "x");
+    EXPECT_FALSE(bad.ok());
+    EXPECT_EQ(bad.error.code, Errc::InvalidArgument);
+    EXPECT_TRUE(f.mgr.raise(0x30220002u, "networkd", "x").ok());
+}

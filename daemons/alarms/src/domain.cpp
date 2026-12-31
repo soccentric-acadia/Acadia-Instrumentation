@@ -28,6 +28,7 @@
 #include "instr/common/json.h"
 
 #include <algorithm>
+#include <cctype>
 #include <sstream>
 
 namespace instr
@@ -121,6 +122,17 @@ Result<std::vector<CatalogEntry>> load_catalog_entries(const std::string& yaml_t
 /// @return The emitted event, or an error.
 Result<AlarmStateEvent> AlarmManager::raise(uint32_t alarm_id, const std::string& owner, const std::string& additional_text, const std::vector<uint32_t>& correlated)
 {
+    // R5: an alarm is declared by an application and nothing else — the owner
+    // is mandatory and must be a plain identifier (no free-form text that
+    // could impersonate another component or inject into the persisted
+    // active.alarm records).
+    if (owner.empty()) return Result<AlarmStateEvent>::fail(Errc::InvalidArgument, "owner is required: an alarm is declared by an application (R5)", "raise");
+    if (owner.size() > 64) return Result<AlarmStateEvent>::fail(Errc::InvalidArgument, "owner too long", "raise");
+    for (char c : owner)
+    {
+        const bool ok = std::isalnum(static_cast<unsigned char>(c)) || c == '-' || c == '_' || c == '.';
+        if (!ok) return Result<AlarmStateEvent>::fail(Errc::InvalidArgument, "owner must be an identifier", "raise");
+    }
     // Catalog lookup supplies X.733 fields so applications declare ids only.
     std::string sym, probable, specific;
     common::Severity sev = common::SEV_MAJOR;
