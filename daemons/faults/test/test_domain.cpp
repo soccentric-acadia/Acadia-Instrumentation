@@ -247,3 +247,11 @@ TEST(FaultRulesFixture, OrdinaryBootLinesRaiseNothing)
     auto found = proc.feed({"6,0,0,-;Linux version 5.15.148-tegra (buildd@arches) #1 SMP", "6,42,120000,-;Machine model: NVIDIA Jetson Orin Nano", "6,800,3000000,-;systemd[1]: Reached target Multi-User System.", "6,101,340000,-;mmc0: new HS400 MMC card at address 0001"}, 2'000'000'000ull, false);
     EXPECT_TRUE(found.empty()) << "the default rule set fires on healthy boot output";
 }
+
+/// @brief A dedup template repeating a placeholder substitutes every occurrence.
+TEST(FaultsDedupKey, ReplacesAllPlaceholders)
+{
+    std::string k2 = RuleEngine::render_dedup_key("dev:$device/bus:$device", "mmcblk0: I/O error");
+    EXPECT_EQ(k2.find("$device"), std::string::npos) << k2;
+    EXPECT_NE(k2.find("mmcblk0"), std::string::npos);
+}

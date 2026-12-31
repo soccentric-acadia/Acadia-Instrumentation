@@ -170,11 +170,27 @@ std::string RuleEngine::render_dedup_key(const std::string& tmpl, const std::str
             if (e != std::string::npos) token = line.substr(p + 1, e - p - 1);
         }
     }
+    // Substitution: each variable is replaced everywhere it appears (a
+    // template may repeat the same placeholder), and all placeholders resolve
+    // to the extracted token for the line.
     std::string out = tmpl;
     for (const char* var : {"$device", "$zone", "$process"})
     {
-        size_t pos = out.find(var);
-        if (pos != std::string::npos) out.replace(pos, std::strlen(var), token);
+        const std::string v(var);
+        if (token.empty())
+        {
+            // No token found: replace with a stable empty marker rather than
+            // leaving the literal placeholder in the key.
+            size_t pos = 0;
+            while ((pos = out.find(v, pos)) != std::string::npos) out.replace(pos, v.size(), "?");
+            continue;
+        }
+        size_t pos = 0;
+        while ((pos = out.find(v, pos)) != std::string::npos)
+        {
+            out.replace(pos, v.size(), token);
+            pos += token.size();
+        }
     }
     return out;
 }
