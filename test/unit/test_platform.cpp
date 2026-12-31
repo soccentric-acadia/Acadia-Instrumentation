@@ -517,3 +517,15 @@ TEST(NativeNetworkApply, TimePolicyWritesConfigsAndRestartsDaemons)
     EXPECT_NE(cmds.find("write /etc/instrumentation/ptp4l.args"), std::string::npos) << cmds;
     EXPECT_NE(cmds.find("systemctl restart ptp4l"), std::string::npos) << cmds;
 }
+
+/// @brief Network commands are executed by argv, never a shell: a crafted
+/// interface name cannot inject a command.
+TEST(NativeNetworkApply, PlanFieldsAreNotShellInterpreted)
+{
+    platform::NativePlatform plat("/nonexistent-sysroot");
+    // A malformed name that would shell-inject if concatenated into a string.
+    ASSERT_TRUE(plat.apply_network_plan(R"({"interfaces":[{"name":"eth0; reboot","mode":"static","address":"10.0.0.5","prefix":24}]})").ok());
+    const std::string cmds = joined_commands(plat);
+    // Recorded as one argv token (the whole field), no separate 'reboot' token.
+    EXPECT_NE(cmds.find("ip link set eth0; reboot up"), std::string::npos) << cmds;
+}

@@ -1106,21 +1106,21 @@ Result<std::vector<std::string>> NativePlatform::journal_lines(const std::string
 // but on a device the plan is genuinely applied, not recorded and dropped.
 
 /// @brief Record (and conditionally execute) a network command.
-/// @param cmd Command to record (and conditionally execute).
-Error NativePlatform::run_cmd(const std::string& cmd)
+///
+/// argv form: no shell is involved, so plan fields (interface names,
+/// addresses, gateways) cannot inject a command even if a malformed value
+/// slipped past validation (T-P31 INS-007/008).
+/// @param argv Program followed by its arguments.
+Error NativePlatform::run_cmd(const std::vector<std::string>& argv)
 {
-    if (!apply_enabled())
-    {
-        applied_commands_.push_back(cmd); // dry run: observable, not executed
-        return Error::none();
-    }
-    applied_commands_.push_back(cmd);
-    // Shell exception (T-P31 review): networkd renders complete command lines
-    // from validated plan fields. This path is inert unless
-    // INSTR_APPLY_NETWORK=1, and under B-01 Acadia-Configuration owns network
-    // apply — Instrumentation's plan stays dry-run on Acadia.
-    int rc = std::system((cmd + " >/dev/null 2>&1").c_str());
-    if (rc != 0) return Error::make(Errc::Io, "command failed: " + cmd, "network");
+    std::string display;
+    for (const auto& a : argv) display += (display.empty() ? "" : " ") + a;
+    applied_commands_.push_back(display);
+    if (!apply_enabled()) return Error::none(); // dry run: observable, not executed
+    if (argv.empty()) return Error::make(Errc::InvalidArgument, "empty command", "network");
+    auto run = proc::run_argv(argv, false, false);
+    if (!run.spawned) return Error::make(Errc::Io, "cannot exec " + argv[0], "network");
+    if (run.exit_code != 0) return Error::make(Errc::Io, "command failed: " + display, "network");
     return Error::none();
 }
 
@@ -1230,31 +1230,31 @@ Error NativePlatform::apply_network_plan(const std::string& plan_json)
             {
                 const uint32_t vid = i.find("vlan_id") ? uint32_t(i.find("vlan_id")->as_number()) : 0;
                 const std::string parent = name.substr(0, name.find('.'));
-                attempt(run_cmd("ip link add link " + parent + " name " + name + " type vlan id " + std::to_string(vid)));
+                attempt(run_cmd({"ip", "link", "add", "link", parent, "name", name, "type", "vlan", "id", std::to_string(vid)}));
             }
             else if (mode == "bond")
             {
                 const std::string member = i.find("bond_member") ? i.find("bond_member")->as_string() : "";
-                attempt(run_cmd("ip link add " + name + " type bond"));
+                attempt(run_cmd({"ip", "link", "add", name, "type", "bond"}));
                 if (!member.empty())
                 {
-                    attempt(run_cmd("ip link set " + member + " down"));
-                    attempt(run_cmd("ip link set " + member + " master " + name));
+                    attempt(run_cmd({"ip", "link", "set", member, "down"}));
+                    attempt(run_cmd({"ip", "link", "set", member, "master", name}));
                 }
             }
 
-            attempt(run_cmd("ip link set " + name + " up"));
+            attempt(run_cmd({"ip", "link", "set", name, "up"}));
             if (mode == "static")
             {
                 const std::string addr = i.find("address") ? i.find("address")->as_string() : "";
                 const uint32_t prefix = i.find("prefix") ? uint32_t(i.find("prefix")->as_number()) : 24;
                 if (!addr.empty())
                 {
-                    attempt(run_cmd("ip addr flush dev " + name));
-                    attempt(run_cmd("ip addr add " + addr + "/" + std::to_string(prefix) + " dev " + name));
+                    attempt(run_cmd({"ip", "addr", "flush", "dev", name}));
+                    attempt(run_cmd({"ip", "addr", "add", addr + "/" + std::to_string(prefix), "dev", name}));
                 }
             }
-            else if (mode == "dhcp") { attempt(run_cmd("udhcpc -i " + name + " -b -q")); }
+            else if (mode == "dhcp") { attempt(run_cmd({"udhcpc", "-i", name, "-b", "-q"})); }
         }
     }
 
@@ -1268,11 +1268,23 @@ Error NativePlatform::apply_network_plan(const std::string& plan_json)
             const std::string dev = r.find("iface") ? r.find("iface")->as_string() : "";
             const uint32_t metric = r.find("metric") ? uint32_t(r.find("metric")->as_number()) : 0;
             if (dest.empty()) continue;
-            std::string cmd = "ip route replace " + dest;
-            if (!gw.empty()) cmd += " via " + gw;
-            if (!dev.empty()) cmd += " dev " + dev;
-            if (metric) cmd += " metric " + std::to_string(metric);
-            attempt(run_cmd(cmd));
+            std::vector<std::string> argv = {"ip", "route", "replace", dest};
+            if (!gw.empty())
+            {
+                argv.push_back("via");
+                argv.push_back(gw);
+            }
+            if (!dev.empty())
+            {
+                argv.push_back("dev");
+                argv.push_back(dev);
+            }
+            if (metric)
+            {
+                argv.push_back("metric");
+                argv.push_back(std::to_string(metric));
+            }
+            attempt(run_cmd(argv));
         }
     }
 
@@ -1297,7 +1309,7 @@ Error NativePlatform::apply_network_plan(const std::string& plan_json)
     if (const JValue* fw = p.find("firewall"))
     {
         attempt(write_conf("/etc/nftables.conf", render_firewall_ruleset(*fw)));
-        attempt(run_cmd("nft -f /etc/nftables.conf"));
+        attempt(run_cmd({"nft", "-f", "/etc/nftables.conf"}));
     }
 
     // ---- port forwarding ----
@@ -1307,7 +1319,7 @@ Error NativePlatform::apply_network_plan(const std::string& plan_json)
         if (!nat.empty())
         {
             attempt(write_conf("/etc/nftables-nat.conf", nat));
-            attempt(run_cmd("nft -f /etc/nftables-nat.conf"));
+            attempt(run_cmd({"nft", "-f", "/etc/nftables-nat.conf"}));
         }
     }
 
@@ -1319,23 +1331,23 @@ Error NativePlatform::apply_network_plan(const std::string& plan_json)
         const std::string wif = w->find("iface") ? w->find("iface")->as_string() : "";
         if (!enabled || mode == "off" || wif.empty())
         {
-            attempt(run_cmd("systemctl stop wpa_supplicant@" + (wif.empty() ? "wlan0" : wif)));
-            attempt(run_cmd("systemctl stop hostapd"));
+            attempt(run_cmd({"systemctl", "stop", "wpa_supplicant@" + (wif.empty() ? std::string("wlan0") : wif)}));
+            attempt(run_cmd({"systemctl", "stop", "hostapd"}));
         }
         else if (mode == "client")
         {
             // The rendered supplicant config (with the PSK resolved from /pst) is
             // written by networkd through write_wireless_conf; here we bring the
             // service up against it.
-            attempt(run_cmd("systemctl stop hostapd"));
-            attempt(run_cmd("ip link set " + wif + " up"));
-            attempt(run_cmd("systemctl restart wpa_supplicant@" + wif));
+            attempt(run_cmd({"systemctl", "stop", "hostapd"}));
+            attempt(run_cmd({"ip", "link", "set", wif, "up"}));
+            attempt(run_cmd({"systemctl", "restart", "wpa_supplicant@" + wif}));
         }
         else if (mode == "ap")
         {
-            attempt(run_cmd("systemctl stop wpa_supplicant@" + wif));
-            attempt(run_cmd("ip link set " + wif + " up"));
-            attempt(run_cmd("systemctl restart hostapd"));
+            attempt(run_cmd({"systemctl", "stop", "wpa_supplicant@" + wif}));
+            attempt(run_cmd({"ip", "link", "set", wif, "up"}));
+            attempt(run_cmd({"systemctl", "restart", "hostapd"}));
         }
     }
 
@@ -1343,12 +1355,12 @@ Error NativePlatform::apply_network_plan(const std::string& plan_json)
     if (const JValue* wg = p.find("wireguard"))
     {
         const bool up = wg->find("up") && wg->find("up")->as_bool();
-        if (up) { attempt(run_cmd("wg-quick up wg0")); }
-        else { attempt(run_cmd("wg-quick down wg0")); }
+        if (up) { attempt(run_cmd({"wg-quick", "up", "wg0"})); }
+        else { attempt(run_cmd({"wg-quick", "down", "wg0"})); }
     }
 
     // ---- inbound SSH: off unless a window is open (§7.2, §10) ----
-    if (const JValue* ssh = p.find("ssh_enabled")) { attempt(run_cmd(ssh->as_bool() ? "systemctl start sshd" : "systemctl stop sshd")); }
+    if (const JValue* ssh = p.find("ssh_enabled")) { attempt(run_cmd({"systemctl", ssh->as_bool() ? "start" : "stop", "sshd"})); }
 
     // ---- time daemons (R8: istate owns the policy, networkd applies it) ----
     // The rendered chrony.conf / ptp4l / phc2sys / gpsd settings are written and
@@ -1358,22 +1370,22 @@ Error NativePlatform::apply_network_plan(const std::string& plan_json)
         if (const JValue* conf = p.find("chrony_conf"))
         {
             attempt(write_conf("/etc/chrony/chrony.conf", conf->as_string()));
-            attempt(run_cmd("systemctl restart chrony"));
+            attempt(run_cmd({"systemctl", "restart", "chrony"}));
         }
         if (const JValue* args = p.find("ptp4l_args"))
         {
             attempt(write_conf("/etc/instrumentation/ptp4l.args", args->as_string() + "\n"));
-            attempt(run_cmd("systemctl restart ptp4l"));
+            attempt(run_cmd({"systemctl", "restart", "ptp4l"}));
         }
         if (const JValue* args = p.find("phc2sys_args"))
         {
             attempt(write_conf("/etc/instrumentation/phc2sys.args", args->as_string() + "\n"));
-            attempt(run_cmd("systemctl restart phc2sys"));
+            attempt(run_cmd({"systemctl", "restart", "phc2sys"}));
         }
         if (const JValue* args = p.find("gpsd_args"))
         {
             attempt(write_conf("/etc/instrumentation/gpsd.args", args->as_string() + "\n"));
-            attempt(run_cmd("systemctl restart gpsd"));
+            attempt(run_cmd({"systemctl", "restart", "gpsd"}));
         }
     }
 

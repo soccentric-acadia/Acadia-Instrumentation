@@ -326,10 +326,10 @@ class NativePlatform : public IPlatform
     // Network application helpers. Every mutation goes through run_cmd /
     // write_conf, which record what they would do and only execute when
     // INSTR_APPLY_NETWORK=1 — so a build host is never reconfigured.
-    /// @brief Record (and conditionally execute) a network command.
-    /// @param cmd Command to record (and conditionally execute).
+    /// @brief Record (and conditionally execute) a network command (argv, no shell).
+    /// @param argv Program followed by its arguments.
     /// @return ok(), or the error encountered.
-    Error run_cmd(const std::string& cmd);
+    Error run_cmd(const std::vector<std::string>& argv);
     /// @brief Record (and conditionally execute) a config-file write.
     /// @param path Config file to write.
     /// @param text Configuration text.
