@@ -23,6 +23,8 @@
 
 #include "instr/telemetry/daemon.h"
 
+#include <algorithm>
+
 namespace instr
 {
 /// @brief Telemetry daemon: aggregation, health score and northbound batches (§7.8).
@@ -49,12 +51,33 @@ MetricRegistry::Reg TelemetryCore::register_metric(const std::string& name, cons
 /// @param tags Dimension tags.
 void TelemetryCore::ingest_relayed(const std::string& metric, double value, const std::string& unit, const std::map<std::string, std::string>& tags)
 {
+    observe_health_metric(metric, value);
     auto maybe = shaper_.ingest(metric, value, unit, ts_.mono_ns(), tags);
     if (maybe)
     {
         buffer_.push(*maybe, RetentionBuffer::Class::Telemetry);
         if (sink_) sink_(*maybe);
     }
+}
+
+/// @brief Fold one relayed sample into the health inputs and recompute.
+/// @param metric Metric name.
+/// @param value Sample value.
+void TelemetryCore::observe_health_metric(const std::string& metric, double value)
+{
+    bool relevant = true;
+    if (metric == "cpu.util")
+        inputs_.cpu_util_pct = value;
+    else if (metric == "mem.used_pct")
+        inputs_.mem_used_pct = value;
+    else if (metric == "storage.wear_pct")
+        inputs_.storage_wear_pct = value;
+    else if (metric.rfind("thermal.", 0) == 0)
+        inputs_.max_thermal_c = std::max(inputs_.max_thermal_c, value);
+    else
+        relevant = false;
+    if (!relevant) return;
+    update_health(inputs_);
 }
 
 /// @brief Render a metric record as JSON.

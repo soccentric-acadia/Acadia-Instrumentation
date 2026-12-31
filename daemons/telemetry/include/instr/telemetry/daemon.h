@@ -138,10 +138,16 @@ class TelemetryCore
     /// @param in Health inputs from the other daemons.
     void update_health(const HealthInputs& in)
     {
+        inputs_ = in;
         auto h = compute_health_score(in);
         shaper().set_health(h);
         last_health_ = h;
     }
+    /// @brief Fold one relayed metric sample into the health inputs and
+    /// recompute the score when it is a health-relevant metric.
+    /// @param metric Metric name (e.g. cpu.util, mem.used_pct, thermal.x).
+    /// @param value Sample value.
+    void observe_health_metric(const std::string& metric, double value);
     /// @brief Last computed health score.
     /// @return The last computed health score.
     const HealthScoreValue& last_health() const
@@ -169,6 +175,7 @@ class TelemetryCore
     BatchShaper shaper_;                ///< Batch shaping and aggregation.
     RetentionBuffer buffer_;            ///< Unsent-batch retention.
     HealthScoreValue last_health_;      ///< Last computed health.
+    HealthInputs inputs_;               ///< Latest health inputs observed from metric samples.
     std::function<void(const MetricBatch&)> sink_;   ///< Batch sink.
     Config cfg_;                        ///< Current configuration.
     std::function<void(const Config&)> on_config_;   ///< Config-accepted listener.

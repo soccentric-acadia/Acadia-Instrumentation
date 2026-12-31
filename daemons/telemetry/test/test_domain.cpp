@@ -24,6 +24,7 @@
 #include <gtest/gtest.h>
 
 #include "instr/common/timestamps.h"
+#include "instr/telemetry/daemon.h"
 #include "instr/telemetry/domain.h"
 
 using namespace instr;
@@ -143,4 +144,48 @@ TEST(TelemetryRepro, MetadataOnEveryRecord)
     EXPECT_EQ(b->repro.firmware_version, "9.9.9");
     EXPECT_EQ(b->repro.config_schema_version, "3");
     EXPECT_EQ(b->repro.hardware_revision, "rev-c");
+}
+
+namespace
+{
+class TestTs : public TimeSource
+{
+  public:
+    uint64_t mono = 1'000'000'000;
+    uint64_t mono_ns() override
+    {
+        return mono;
+    }
+    int64_t wall_ns() override
+    {
+        return 1'700'000'000'000'000'000;
+    }
+    std::string boot_id() override
+    {
+        return "boot";
+    }
+    uint64_t next_seq() override
+    {
+        return ++seq;
+    }
+    uint64_t seq = 0;
+};
+} // namespace
+
+/// @brief Relay metric samples feed the health score (no operator input needed).
+TEST(TelemetryHealthScore, RelayedMetricSamplesDriveTheHealthScore)
+{
+    TestTs ts;
+    TelemetryCore core(ts);
+    EXPECT_DOUBLE_EQ(core.last_health().score, 100.0);
+    // A hot CPU is a health-relevant sample: the score drops.
+    core.ingest_relayed("cpu.util", 95.0, "percent", {});
+    EXPECT_LT(core.last_health().score, 100.0);
+    auto it = core.last_health().factors.find("cpu");
+    ASSERT_NE(it, core.last_health().factors.end());
+    EXPECT_GT(it->second, 0.0);
+    // A mild sample leaves the score untouched.
+    double before = core.last_health().score;
+    core.ingest_relayed("cpu.freq_mhz.core0", 2400.0, "MHz", {});
+    EXPECT_DOUBLE_EQ(core.last_health().score, before);
 }
