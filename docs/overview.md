@@ -1,9 +1,10 @@
 # Acadia Instrumentation
 
 Complete C++17 on-device software management and observability suite for a
-fleet of embedded Linux devices across nine hardware targets (NVIDIA Jetson,
-AMD Xilinx Zynq, NXP i.MX, TI Sitara, Intel/AMD x86, Raspberry Pi and three
-further targets), plus its Yocto integration and test suite.
+fleet of embedded Linux devices — the board support is data-driven
+(`descriptors/` ships Raspberry Pi 4B, Raspberry Pi 5 and CM5 profiles; other
+boards add a descriptor rather than code) — plus its Yocto integration and
+test suite.
 
 **Ten daemons, one external face.** `istate` is the hub: system state,
 provisioning, persistent configuration, orchestration, and the only process
@@ -258,7 +259,7 @@ compiler or container: the same configure line works on x86_64, aarch64
 (Jetson), armv7, riscv — anywhere with a C++17 toolchain, CMake, and
 protoc/grpc on the host. Threads and gTest are linked portably
 (`Threads::Threads`, imported targets), so older toolchains (pre-2.34 glibc,
-e.g. JetPack/L4T) link cleanly too. It's what `.claude/validate.sh` runs, and
+e.g. JetPack/L4T) link cleanly too. It's what the `make` targets below run, and
 it's fast enough to run on every change:
 
 ```bash

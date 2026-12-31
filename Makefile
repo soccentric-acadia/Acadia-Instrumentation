@@ -3,7 +3,7 @@
 # Builds in Docker by default (BUILD_IN_DOCKER=0 for host-native): a C++17 toolchain + CMake + protoc/grpc on the host is
 # everything this repo needs to build and test. Binaries land in
 # build-<PRESET>/ (build-host-debug/ by default) via the `host-debug` CMake
-# preset — the same preset .claude/validate.sh exercises.
+# preset.
 
 PRESET       ?= host-debug
 BUILD_DIR    := build-$(PRESET)
