@@ -209,3 +209,26 @@ TEST(OwnConfig, DisabledSpokesAreNotStarted)
     ASSERT_EQ(disabled.size(), 1u);
     EXPECT_EQ(disabled[0], "ota");
 }
+
+/// @brief A protected record refused (spool full) raises the spool-protected-full
+/// alarm through the Alarms relay (§11).
+TEST(OwnConfig, SpoolFullProtectedRaisesAlarm)
+{
+    OwnCfgFixture f;
+    // Tiny spool: one protected record fills it and the next is refused.
+    f.opts.spool_max_bytes = 64;
+    f.opts.budget_spool = 64;
+    DefaultFileSet defaults{{"istate", {{"config.yaml", "enabled: true\n"}}}};
+    auto core = f.boot(defaults);
+    // A protected alarm record larger than the spool budget is refused.
+    core->spool_and_fanout(SpoolPriority::Alarm, "alarm", std::string(400, 'x'), 1);
+    // The spool-protected-full alarm (0x1_01_3_0006 = 269680646) is raised.
+    EXPECT_TRUE(f.saw_relay("alarms", "raise", std::to_string(0x10130006u))) << "spool-protected-full alarm was not raised";
+    // Edge-triggered: a second refusal does not re-raise.
+    size_t before = f.relays.size();
+    core->spool_and_fanout(SpoolPriority::Alarm, "alarm", std::string(400, 'y'), 2);
+    size_t raises = 0;
+    for (size_t i = before; i < f.relays.size(); ++i)
+        if (std::get<1>(f.relays[i]) == "raise") ++raises;
+    EXPECT_EQ(raises, 0u);
+}

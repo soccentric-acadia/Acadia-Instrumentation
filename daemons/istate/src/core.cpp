@@ -533,6 +533,13 @@ void IstateCore::raise_alarm(uint32_t alarm_id, const std::string& text)
     (void)relay_to_spoke_("alarms", m);
 }
 
+/// @brief Declare the spool-protected-full alarm (once per incident, edge-triggered).
+void IstateCore::raise_alarm_spool_protected()
+{
+    log_.critical("istate", "northbound spool full: protected alarm/fault records refused");
+    raise_alarm(INSTR_ALARM_ISTATE_SPOOL_PROTECTED_FULL, "northbound spool full and only protected records remain; alarm/fault records are being refused");
+}
+
 /// @brief Clear an istate-declared alarm through the relay.
 /// @param alarm_id Packed alarm identity.
 void IstateCore::clear_alarm(uint32_t alarm_id)

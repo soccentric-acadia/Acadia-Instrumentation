@@ -140,7 +140,20 @@ class IstateCore
     /// through a transport that does not exist in production (task 009, H6).
     void spool_and_fanout(SpoolPriority prio, const std::string& cls, const std::string& payload, uint64_t mono_ns)
     {
-        northbound_spool_.enqueue(prio, payload, mono_ns);
+        auto r = northbound_spool_.enqueue(prio, payload, mono_ns);
+        if (!r.ok())
+        {
+            // A protected record (alarm/fault) refused because the spool is
+            // full is a reportable condition, not just a counter (§11).
+            if (prio == SpoolPriority::Alarm || prio == SpoolPriority::Fault)
+            {
+                if (!spool_protected_alarm_raised_)
+                {
+                    spool_protected_alarm_raised_ = true;
+                    raise_alarm_spool_protected();
+                }
+            }
+        }
         data_fanout_.publish(cls, payload, mono_ns);
     }
     /// @brief Northbound spool access.
@@ -482,6 +495,8 @@ class IstateCore
     bool observed_clean_shutdown_ = false;   ///< Result of the marker check at boot.
     RelayFn relay_to_spoke_;           ///< Hub-message relay into spoke sessions.
     std::function<DefaultFileSet()> default_provider_;   ///< Complete image defaults provider.
+    bool spool_protected_alarm_raised_ = false;   ///< Edge-trigger for the spool-full protected alarm.
+    void raise_alarm_spool_protected();
 };
 
 } // namespace istate

@@ -181,15 +181,17 @@ Error NorthboundSpool::open()
 /// @return True when accepted.
 Result<bool> NorthboundSpool::enqueue(SpoolPriority prio, const std::string& payload, uint64_t mono_ns)
 {
-    // Budget enforcement before the write: alarm before the limit (§6).
+    // Budget enforcement: alarm before the limit (§6). For the droppable
+    // classes the spool's own eviction (drop oldest telemetry first) is what
+    // makes room, so a budget refusal is still handed to the spool; a
+    // protected record is refused by the DiskSpool when nothing droppable is
+    // left (and the caller raises the protected-full alarm).
     if (budgets_)
     {
         auto r = budgets_->reserve("spool", payload.size());
         if (!r.ok())
         {
-            // Budget exceeded → the spool drop policy still applies for telemetry;
-            // protected records get refused loudly by the DiskSpool itself.
-            return Result<bool>::fail(r.error);
+            if (prio == SpoolPriority::Alarm || prio == SpoolPriority::Fault) return Result<bool>::fail(r.error);
         }
     }
     int dropped = 0;
