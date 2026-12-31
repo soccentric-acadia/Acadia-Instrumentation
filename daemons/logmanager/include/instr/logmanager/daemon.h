@@ -157,6 +157,29 @@ class LogCore
     {
         std::lock_guard<std::mutex> lk(mu_);
         if (sink_) sink_(l);
+        for (auto& sub : subscribers_) sub.second(l);
+    }
+    /// @brief Subscribe to live collected lines (ctrl tail stream, §7.7).
+    /// @param f Line callback.
+    /// @return A subscription id for unsubscribe_tail().
+    int subscribe_tail(std::function<void(const LogLine&)> f)
+    {
+        std::lock_guard<std::mutex> lk(mu_);
+        const int id = ++next_sub_id_;
+        subscribers_.push_back({id, std::move(f)});
+        return id;
+    }
+    /// @brief Cancel a live-tail subscription.
+    /// @param id Subscription id.
+    void unsubscribe_tail(int id)
+    {
+        std::lock_guard<std::mutex> lk(mu_);
+        for (auto it = subscribers_.begin(); it != subscribers_.end(); ++it)
+            if (it->first == id)
+            {
+                subscribers_.erase(it);
+                break;
+            }
     }
 
   private:
@@ -165,6 +188,8 @@ class LogCore
     CrashForensics forensics_; ///< Crash captures.
     TimeSource& ts_; ///< Clock for timestamps.
     std::function<void(const LogLine&)> sink_; ///< Live line sink (guarded by mu_).
+    std::vector<std::pair<int, std::function<void(const LogLine&)>>> subscribers_; ///< Live-tail subscribers (guarded by mu_).
+    int next_sub_id_ = 0; ///< Subscription id generator (guarded by mu_).
     std::function<std::string(const std::string&)> coredump_resolver_; ///< Platform resolver (guarded by mu_).
     std::mutex mu_; ///< Guards sink_ and coredump_resolver_.
     Config cfg_; ///< Current configuration.

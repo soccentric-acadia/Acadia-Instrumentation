@@ -145,6 +145,7 @@ struct CommandSpec
     OperationClass classification = OperationClass::ReadOnly; ///< Safety classification.
     bool local_only = false; ///< Reject remote actors for this operation.
     bool require_confirmation = false; ///< Require DispatchContext::confirmed.
+    bool streaming = false; ///< Served as a ctrl stream (call_stream), not a single reply.
 };
 
 /// @brief Registry of ctrl commands for a daemon or tool; also renders help and completions.

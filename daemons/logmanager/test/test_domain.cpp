@@ -524,3 +524,21 @@ TEST(DaemonLogRotator, RotatesBySizeAndDropsBeyondRetention)
     for (const auto& e : *entries)
         if (e.find(".log.") != std::string::npos) EXPECT_NE(e, "istate.log.2.log");
 }
+
+/// @brief Ctrl tail subscribers receive live lines (the stream path).
+TEST(LogCollect, TailSubscribersReceiveLiveCollectedLines)
+{
+    CollectFixture f;
+    f.configure({CollectFixture::file_source("app", "/var/log/app.log")});
+    std::vector<LogLine> seen;
+    int sub = f.core.subscribe_tail([&](const LogLine& l) { seen.push_back(l); });
+    f.fs.write("/var/log/app.log", "INFO streamed\n");
+    auto c = f.make();
+    c.poll();
+    ASSERT_EQ(seen.size(), 1u);
+    f.core.unsubscribe_tail(sub);
+    // After unsubscribe no further lines are delivered.
+    f.fs.write("/var/log/app.log", "INFO streamed2\n");
+    c.poll();
+    EXPECT_EQ(seen.size(), 1u);
+}

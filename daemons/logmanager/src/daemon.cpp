@@ -160,7 +160,11 @@ CommandTable build_log_table(LogCore* core)
                    arr.push(o);
                }
                return CommandResult::good(arr.dump());
-           }});
+           },
+           OperationClass::ReadOnly,
+           false,
+           false,
+           true});
     t.add({"bundle-create", "create a support bundle for a time window", {{"sources", false, "comma-separated sources (all)"}, {"timeout_s", false, "ignored"}}, [core](const std::string& args) {
                auto a = args_object(args);
                if (!a.ok()) return CommandResult::from_error(a.error);

@@ -96,6 +96,62 @@ int main(int argc, char** argv)
     std::string run_dir = root + "/run/instrumentation";
     std::string ctrl_path = args.socket_override.empty() ? run_dir + "/logmanager-ctrl.sock" : args.socket_override;
     instr::ctrl::CtrlServer ctrl(&table, ctrl_path);
+    // Live tail is a stream, not a snapshot (§7.7): the ctrl client opens the
+    // connection with "stream":true and receives each matching line as it
+    // arrives until timeout_s or the client disconnects.
+    ctrl.set_stream_handler("tail", [&core](const std::string& args, instr::ctrl::StreamSink& sink) {
+        auto a = instr::args_object(args);
+        instr::logmanager::TailFilter f;
+        if (a.ok())
+        {
+            std::string srcs = (*a).get_string("sources");
+            size_t pos = 0;
+            while (pos < srcs.size())
+            {
+                size_t c = srcs.find(',', pos);
+                if (c == std::string::npos) c = srcs.size();
+                if (c > pos) f.sources.push_back(srcs.substr(pos, c - pos));
+                pos = c + 1;
+            }
+            f.min_level = (*a).get_string("min_level");
+            f.since_mono_ns = uint64_t((*a).get_number("since_mono_ns", 0));
+            f.max_rate_per_s = uint32_t((*a).get_number("max_rate_per_s", 50));
+            f.timeout_s = uint32_t((*a).get_number("timeout_s", 30));
+        }
+        instr::logmanager::TailSession session(f, core.clock().mono_ns());
+        auto emit_line = [&](const instr::logmanager::LogLine& l) -> bool {
+            if (!session.accept(l, core.clock().mono_ns())) return true;
+            instr::JValue o = instr::JValue::object();
+            o.set("source", instr::JValue(l.source));
+            o.set("level", instr::JValue(l.level));
+            o.set("message", instr::JValue(l.message));
+            o.set("mono_ns", instr::JValue(double(l.mono_ns)));
+            return sink.send(o.dump());
+        };
+        // Replay the current tail (bounded), then follow live lines.
+        for (const auto& src : core.store().sources())
+        {
+            auto lines = core.store().read_tail(src.name, 1000);
+            if (!lines.ok()) continue;
+            for (const auto& l : *lines)
+                if (!emit_line(l)) return;
+        }
+        const int sub = core.subscribe_tail([&](const instr::logmanager::LogLine& l) {
+            // Never block the collector on a slow client: a failed send marks
+            // the sink closed and the loop below exits.
+            (void)emit_line(l);
+        });
+        const uint64_t deadline = core.clock().mono_ns() + uint64_t(f.timeout_s) * 1'000'000'000ull;
+        while (!sink.closed() && core.clock().mono_ns() < deadline)
+        {
+            struct timespec ts
+            {
+                0, 100 * 1000 * 1000
+            };
+            nanosleep(&ts, nullptr);
+        }
+        core.unsubscribe_tail(sub);
+    });
     auto e = ctrl.start();
     if (!e.ok())
     {

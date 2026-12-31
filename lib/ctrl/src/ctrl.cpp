@@ -631,6 +631,38 @@ int tool_main(int argc, char** argv, const CommandTable& table, const std::strin
         std::cerr << "hint: start the daemon, or pass --socket PATH\n";
         return 3;
     }
+    // A streaming op (e.g. log tail) gets its own connection mode: the daemon
+    // pushes frames until the op's timeout or the client disconnects.
+    const CommandSpec* spec = table.find(op);
+    if (spec && spec->streaming)
+    {
+        int rc = 0;
+        Error se = client.call_stream(op, json_args, [&](const std::string& frame) {
+            auto v = json_parse(frame);
+            if (!v.ok())
+            {
+                std::cout << frame << "\n";
+                return;
+            }
+            bool ok = true;
+            if (const JValue* o = (*v).find("ok")) ok = o->as_bool();
+            if (!ok)
+            {
+                rc = 1;
+                print_envelope(CommandResult::err(Errc::Internal, frame), pretty);
+                return;
+            }
+            const JValue* data = (*v).find("data");
+            std::cout << (pretty ? (data ? data->dump(2) : frame) : (data ? data->dump() : frame)) << "\n";
+        });
+        client.close();
+        if (!se.ok())
+        {
+            std::cerr << "error: " << se.str() << "\n";
+            return 1;
+        }
+        return rc;
+    }
     CommandResult r = client.call(op, json_args);
     print_envelope(r, pretty);
     client.close();
